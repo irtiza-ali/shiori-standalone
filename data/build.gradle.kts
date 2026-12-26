@@ -81,6 +81,8 @@ dependencies {
     ksp(libs.androidx.room.compiler) // Kotlin Symbol Processing (KSP) for Room to generate database access code at compile time.
     implementation(libs.androidx.room.paging) // Replace with the appropriate version if different.
 
+    implementation(libs.jsoup)
+
     // WorkManager
     implementation(libs.androidx.work) // WorkManager for managing background tasks.
 

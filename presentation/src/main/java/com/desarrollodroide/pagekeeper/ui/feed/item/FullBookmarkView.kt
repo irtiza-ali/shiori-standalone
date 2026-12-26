@@ -1,5 +1,6 @@
 package com.desarrollodroide.pagekeeper.ui.feed.item
 
+import com.desarrollodroide.pagekeeper.BuildConfig
 import com.desarrollodroide.pagekeeper.extensions.asLocalBookmarkDate
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,7 +52,7 @@ fun FullBookmarkView(
     Column {
         // hasSettledEmpty: the server has already been asked and had nothing. Saying it is
         // still being fetched after that would be the aaaa.pd banner all over again.
-        if (bookmark.isPendingServerProcessing && !hasSettledEmpty) {
+        if (!BuildConfig.STANDALONE && bookmark.isPendingServerProcessing && !hasSettledEmpty) {
             PendingSyncBanner(
                 onRefresh = { actions.onClickRefresh(getBookmark) },
                 isRefreshing = isRefreshing,

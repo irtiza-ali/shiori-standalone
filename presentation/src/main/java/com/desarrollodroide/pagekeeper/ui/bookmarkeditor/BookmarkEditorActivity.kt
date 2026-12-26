@@ -12,6 +12,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.lifecycleScope
+import com.desarrollodroide.pagekeeper.BuildConfig
 import com.desarrollodroide.pagekeeper.ComposeSetup
 import com.desarrollodroide.pagekeeper.helpers.ThemeManager
 import com.desarrollodroide.model.Bookmark
@@ -50,7 +51,7 @@ class BookmarkEditorActivity : ComponentActivity() {
         val mode = intent.getStringExtra(EXTRA_MODE)
         if (mode == BookmarkEditorType.ADD_MANUALLY.name) {
             lifecycleScope.launch {
-                if (!bookmarkViewModel.canAddBookmarks()) return@launch refuseToAdd()
+                if (!BuildConfig.STANDALONE && !bookmarkViewModel.canAddBookmarks()) return@launch refuseToAdd()
                 bookmarkViewModel.awaitDefaults()
                 setupBookmarkEditor(BookmarkEditorType.ADD_MANUALLY, "", "")
             }
@@ -77,14 +78,18 @@ class BookmarkEditorActivity : ComponentActivity() {
 
         lifecycleScope.launch {
             if (sharedUrl.isNotEmpty()) {
-                if (bookmarkViewModel.userHasSession()) {
-                    if (!bookmarkViewModel.canAddBookmarks()) return@launch refuseToAdd()
+                if (BuildConfig.STANDALONE || bookmarkViewModel.userHasSession()) {
+                    if (!BuildConfig.STANDALONE && !bookmarkViewModel.canAddBookmarks()) return@launch refuseToAdd()
                     bookmarkViewModel.awaitDefaults()
                     if (bookmarkViewModel.autoAddBookmark) {
                         // Closing the activity ends the view model's scope, and the save with it.
-                        bookmarkViewModel.autoAddBookmark(sharedUrl, title).join()
-                        Toast.makeText(this@BookmarkEditorActivity, "Bookmark saved", Toast.LENGTH_LONG).show()
-                        finish()
+                        if (bookmarkViewModel.autoAddBookmark(sharedUrl, title).await()) {
+                            Toast.makeText(this@BookmarkEditorActivity, "Bookmark saved", Toast.LENGTH_LONG).show()
+                            finish()
+                        } else {
+                            Toast.makeText(this@BookmarkEditorActivity, bookmarkViewModel.saveErrorMessage, Toast.LENGTH_LONG).show()
+                            setupBookmarkEditor(BookmarkEditorType.ADD, sharedUrl, title)
+                        }
                     } else {
                         setupBookmarkEditor(BookmarkEditorType.ADD, sharedUrl, title)
                     }

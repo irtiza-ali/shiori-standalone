@@ -23,6 +23,8 @@ android {
         versionName = findProperty("versionName") as String
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        resValue("string", "share_target_name", "Save in Shiori")
+        buildConfigField("boolean", "STANDALONE", "false")
         vectorDrawables {
             useSupportLibrary = true
         }
@@ -68,6 +70,15 @@ android {
 
     flavorDimensions += "version"
     productFlavors {
+        create("standalone") {
+            dimension = "version"
+            applicationId = "org.shiori.standalone"
+            versionCode = (findProperty("versionCode") as String).toInt() + 1
+            versionNameSuffix = "-standalone.2"
+            buildConfigField("boolean", "STANDALONE", "true")
+            resValue("string", "app_name", "Shiori Standalone")
+            resValue("string", "share_target_name", "Save in Shiori Standalone")
+        }
         create("production") {
             dimension = "version"
             signingConfig = signingConfigs.getByName("production")

@@ -290,7 +290,7 @@ fun SettingsContent(
     ) {
         // The account first: which server this is, and the way out. Then the app's own settings,
         // most used first, and the small print last.
-        item {
+        if (!BuildConfig.STANDALONE) item {
             AccountSection(
                 serverUrl = serverUrl,
                 onLogout = onLogout,

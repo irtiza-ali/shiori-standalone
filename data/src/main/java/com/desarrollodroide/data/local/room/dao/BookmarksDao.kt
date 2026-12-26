@@ -23,6 +23,29 @@ private const val MAX_IDS_PER_STATEMENT = 900
 @Dao
 interface BookmarksDao {
 
+  @Query("SELECT COALESCE(MAX(id), 0) FROM bookmarks")
+  suspend fun maxBookmarkId(): Int
+
+  @Query("""
+    SELECT EXISTS(SELECT 1 FROM bookmarks WHERE id != :exceptId AND (
+      url = :url OR substr(url, 1, instr(url || '#', '#') - 1) = :url
+    ))
+  """)
+  suspend fun containsUrl(url: String, exceptId: Int): Boolean
+
+  @Query("UPDATE bookmarks SET metadataKey = :key WHERE id = :id AND url = :url")
+  suspend fun setMetadataKey(id: Int, url: String, key: String): Int
+
+  @Query("""
+    UPDATE bookmarks SET
+      title = CASE WHEN title = '' OR title = url THEN COALESCE(:title, title) ELSE title END,
+      excerpt = CASE WHEN excerpt = '' THEN COALESCE(:excerpt, excerpt) ELSE excerpt END,
+      image_url = COALESCE(:image, image_url)
+    WHERE id = :id AND metadataKey = :key
+  """)
+  suspend fun applyWebsiteMetadata(id: Int, key: String, title: String?, excerpt: String?, image: String?): Int
+
+
   // Basic CRUD operations
 
   /**

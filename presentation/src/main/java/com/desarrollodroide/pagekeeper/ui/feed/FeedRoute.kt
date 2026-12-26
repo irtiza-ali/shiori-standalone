@@ -1,5 +1,6 @@
 package com.desarrollodroide.pagekeeper.ui.feed
 
+import com.desarrollodroide.pagekeeper.BuildConfig
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.outlined.Sell
 import androidx.compose.material.icons.Icons
@@ -152,7 +153,8 @@ fun FeedRoute(
             tone = DialogTone.Danger,
             destructive = true,
             title = "Delete ${selectedBookmarks.size} bookmarks?",
-            content = "They are removed from this device and from the server. This can't be undone.",
+            content = if (BuildConfig.STANDALONE) "These bookmarks will be deleted from your library."
+                else "They are removed from this device and from the server. This can't be undone.",
             confirmButton = "Delete",
             dismissButton = "Cancel",
             onConfirm = {
@@ -182,7 +184,7 @@ fun FeedRoute(
     // the list, not to the window, and the scaffold would otherwise put it over the
     // article.
     BoxWithConstraints {
-    val twoPanes = shouldUseTwoPanes(useTwoPaneLayout, maxWidth)
+    val twoPanes = !BuildConfig.STANDALONE && shouldUseTwoPanes(useTwoPaneLayout, maxWidth)
     // Editing is a mode, not a view: it takes the window rather than a pane. Inside the
     // feed it inherited whatever width the feed had, which in two panes is the 340dp list
     // column with the other two thirds showing "Nothing open" beside it. Up here it also
@@ -239,7 +241,7 @@ fun FeedRoute(
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
                 SelectionToolbar(
                     onAddTags = { showAddTagsDialog.value = true },
-                    onUpdate = { showUpdateSelectedDialog.value = true }.takeIf { canChangeBookmarks },
+                    onUpdate = { showUpdateSelectedDialog.value = true }.takeIf { canChangeBookmarks && !BuildConfig.STANDALONE },
                     onDelete = { showDeleteSelectedDialog.value = true }.takeIf { canChangeBookmarks },
                     modifier = Modifier.offset(y = -lift),
                 )
@@ -285,7 +287,7 @@ fun FeedRoute(
               LocalToolbarScrollConnection provides toolbarBehavior,
               // Not during a selection: the bar is about the whole library, and the selection's
               // own app bar has taken over.
-              LocalSyncBanner provides if (selectedBookmarks.isEmpty()) syncBannerStateOf(pendingJobs, openSyncSheet) else null,
+              LocalSyncBanner provides if (!BuildConfig.STANDALONE && selectedBookmarks.isEmpty()) syncBannerStateOf(pendingJobs, openSyncSheet) else null,
           ) {
             val feed: @Composable (Modifier) -> Unit = { _ ->
                 FeedScreen(

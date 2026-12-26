@@ -1,5 +1,6 @@
 package com.desarrollodroide.pagekeeper.ui.feed
 
+import com.desarrollodroide.pagekeeper.BuildConfig
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,13 +48,15 @@ fun NoContentView(
         modifier = modifier,
         icon = Icons.Outlined.BookmarkBorder,
         title = "No bookmarks yet",
-        body = if (canAdd) {
+        body = if (BuildConfig.STANDALONE) {
+            "Share a link to Shiori Standalone from another app, or add one with the + button below."
+        } else if (canAdd) {
             "Share a link to Shiori from any app, or add one with the + button below."
         } else {
             "Nothing has been saved on this server. Only an administrator's account can add bookmarks."
         },
         actionIcon = Icons.Outlined.Refresh,
-        actionLabel = "Refresh",
+        actionLabel = if (BuildConfig.STANDALONE) null else "Refresh",
         onAction = onRefresh,
     )
 }
@@ -85,7 +88,7 @@ private fun EmptyLibraryMessage(
     title: String,
     body: String,
     actionIcon: ImageVector,
-    actionLabel: String,
+    actionLabel: String?,
     onAction: () -> Unit,
 ) {
     Column(
@@ -112,16 +115,18 @@ private fun EmptyLibraryMessage(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
-        FilledTonalButton(
-            onClick = onAction,
-            modifier = Modifier
-                .padding(top = 24.dp)
-                .height(48.dp),
-            shape = CircleShape,
-        ) {
-            Icon(actionIcon, contentDescription = null, modifier = Modifier.size(20.dp))
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(text = actionLabel, fontWeight = FontWeight.SemiBold)
+        if (actionLabel != null) {
+            FilledTonalButton(
+                onClick = onAction,
+                modifier = Modifier
+                    .padding(top = 24.dp)
+                    .height(48.dp),
+                shape = CircleShape,
+            ) {
+                Icon(actionIcon, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(text = actionLabel, fontWeight = FontWeight.SemiBold)
+            }
         }
     }
 }

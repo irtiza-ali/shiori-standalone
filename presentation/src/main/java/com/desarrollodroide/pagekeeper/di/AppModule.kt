@@ -1,5 +1,6 @@
 package com.desarrollodroide.pagekeeper.di
 
+import com.desarrollodroide.pagekeeper.BuildConfig
 import android.content.Context
 import com.desarrollodroide.pagekeeper.helpers.ThemeManager
 import com.desarrollodroide.pagekeeper.helpers.ThemeManagerImpl
@@ -34,7 +35,8 @@ fun appModule() = module {
     single {
         DeleteBookmarkUseCase(
             bookmarksDao = get(),
-            syncManager = get()
+            syncManager = get(),
+            localLibrary = if (BuildConfig.STANDALONE) get() else null,
         )
     }
 
@@ -62,14 +64,16 @@ fun appModule() = module {
     single {
         AddBookmarkUseCase(
             bookmarksDao = get(),
-            syncManager = get()
+            syncManager = get(),
+            localLibrary = if (BuildConfig.STANDALONE) get() else null,
         )
     }
 
     single {
         EditBookmarkUseCase(
             bookmarksDao = get(),
-            syncManager = get()
+            syncManager = get(),
+            localLibrary = if (BuildConfig.STANDALONE) get() else null,
         )
     }
 

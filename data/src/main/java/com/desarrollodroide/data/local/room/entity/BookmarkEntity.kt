@@ -32,4 +32,5 @@ data class BookmarkEntity(
     val createArchive: Boolean,
     @ColumnInfo(name = "create_ebook")
     val createEbook: Boolean,
+    val metadataKey: String? = null,
 )

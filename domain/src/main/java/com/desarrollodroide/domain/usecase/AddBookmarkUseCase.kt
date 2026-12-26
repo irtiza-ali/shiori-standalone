@@ -2,6 +2,7 @@ package com.desarrollodroide.domain.usecase
 
 import com.desarrollodroide.data.local.room.dao.BookmarksDao
 import com.desarrollodroide.data.mapper.toEntityModel
+import com.desarrollodroide.data.repository.LocalBookmarkLibrary
 import com.desarrollodroide.data.repository.SyncWorks
 import com.desarrollodroide.model.Bookmark
 import com.desarrollodroide.model.SyncOperationType
@@ -9,10 +10,12 @@ import com.desarrollodroide.model.SyncOperationType
 class AddBookmarkUseCase(
     private val bookmarksDao: BookmarksDao,
     private val syncManager: SyncWorks,
+    private val localLibrary: LocalBookmarkLibrary? = null,
 ) {
     suspend operator fun invoke(
         bookmark: Bookmark
     ) {
+        localLibrary?.let { return it.add(bookmark) }
         // The id has to be settled once and then used for both the row and the sync job.
         //
         // This used to generate a timestamp here while Bookmark's secondary constructor had

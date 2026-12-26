@@ -1,5 +1,6 @@
 package com.desarrollodroide.pagekeeper.ui.settings
 
+import com.desarrollodroide.pagekeeper.BuildConfig
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -156,7 +157,7 @@ fun AboutSection(
     modifier: Modifier = Modifier,
 ) {
     SettingsGroup(title = "About", modifier = modifier, accent = SettingsAccents.about) {
-        ClickableOption(
+        if (!BuildConfig.STANDALONE) ClickableOption(
             title = "Server Settings Guide",
             icon = Icons.Filled.Dns,
             trailingIcon = Icons.AutoMirrored.Filled.OpenInNew,

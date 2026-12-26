@@ -1,6 +1,7 @@
 package com.desarrollodroide.pagekeeper.navigation
 
 import android.os.Build
+import com.desarrollodroide.pagekeeper.BuildConfig
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.runtime.Composable
@@ -29,14 +30,14 @@ fun Navigation(
 
     val navController = rememberNavController()
     val feedViewModel = koinViewModel<FeedViewModel>()
-    val loginViewModel = koinViewModel<LoginViewModel>()
+    val loginViewModel = if (BuildConfig.STANDALONE) null else koinViewModel<LoginViewModel>()
 
     NavHost(
         navController = navController,
-        startDestination = NavItem.LoginNavItem.route
+        startDestination = if (loginViewModel == null) NavItem.HomeNavItem.route else NavItem.LoginNavItem.route
     ) {
 
-        composable(NavItem.LoginNavItem) { backStackEntry ->
+        if (loginViewModel != null) composable(NavItem.LoginNavItem) {
             LoginScreen(
                 loginViewModel = loginViewModel,
                 onSuccess = {
@@ -48,9 +49,11 @@ fun Navigation(
             HomeNavGraph(
                 feedViewModel = feedViewModel,
                 goToLogin = {
-                    loginViewModel.clearState()
-                    feedViewModel.resetData()
-                    navController.navigateToLoginAfterLogout()
+                    if (loginViewModel != null) {
+                        loginViewModel.clearState()
+                        feedViewModel.resetData()
+                        navController.navigateToLoginAfterLogout()
+                    }
                 },
                 onFinish = onFinish,
                 openUrlInBrowser = openUrlInBrowser,

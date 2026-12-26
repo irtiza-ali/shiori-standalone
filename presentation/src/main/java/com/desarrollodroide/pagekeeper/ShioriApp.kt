@@ -23,7 +23,7 @@ class ShioriApplication : Application() {
                     networkingModule(),
                     appModule(),
                     presenterModule(),
-                    dataModule(),
+                    dataModule(standalone = BuildConfig.STANDALONE),
                     databaseModule()
                 )
             )

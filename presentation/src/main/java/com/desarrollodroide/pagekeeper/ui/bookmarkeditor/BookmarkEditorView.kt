@@ -1,5 +1,6 @@
 package com.desarrollodroide.pagekeeper.ui.bookmarkeditor
 
+import com.desarrollodroide.pagekeeper.BuildConfig
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -148,8 +149,9 @@ fun BookmarkEditorView(
     // Shiori refuses an edit with an empty title, so emptying one would fail on every retry. A title
     // that was blank and stays blank is not an edit, and the upload leaves it to the server.
     val titleMissing = isEdit && titleRequired && bookmarkTitle.isBlank()
+    val canEditUrl = isManual || (BuildConfig.STANDALONE && isEdit)
     val canSave = when {
-        isManual -> isPlausibleBookmarkUrl(url)
+        canEditUrl -> isPlausibleBookmarkUrl(url) && !titleMissing
         else -> !titleMissing
     }
 
@@ -219,7 +221,7 @@ fun BookmarkEditorView(
         val linkSection: @Composable () -> Unit = {
             // Editing, it holds the title and excerpt as well as the link.
             Section(title = if (isEdit) "Details" else "Link", color = MaterialTheme.colorScheme.primary) {
-                if (isManual) {
+                if (canEditUrl) {
                     FilledField(
                         value = url,
                         onValueChange = onUrlChange,
@@ -272,7 +274,7 @@ fun BookmarkEditorView(
                         }
                     }
                 }
-                if (isEdit) {
+                if (isEdit || BuildConfig.STANDALONE) {
                     // Labelled rather than placeholder only: both open already filled in, and a
                     // placeholder disappears the moment there is text, leaving two unnamed boxes.
                     Spacer(modifier = Modifier.height(12.dp))
@@ -290,7 +292,7 @@ fun BookmarkEditorView(
                         ),
                     )
                     Spacer(modifier = Modifier.height(12.dp))
-                    FilledField(
+                    if (isEdit) FilledField(
                         value = excerpt,
                         onValueChange = onExcerptChange,
                         label = "Excerpt",
@@ -423,7 +425,7 @@ fun BookmarkEditorView(
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
                         linkSection()
-                        optionsSection()
+                        if (!BuildConfig.STANDALONE) optionsSection()
                     }
                     // Tags gets its own column because it is the half that grows: assigned chips
                     // and suggestions have no fixed height, and the other two do.
@@ -447,7 +449,7 @@ fun BookmarkEditorView(
                     verticalArrangement = Arrangement.spacedBy(24.dp),
                 ) {
                     linkSection()
-                    optionsSection()
+                    if (!BuildConfig.STANDALONE) optionsSection()
                     tagsSection()
                     Spacer(modifier = Modifier.height(8.dp))
                 }

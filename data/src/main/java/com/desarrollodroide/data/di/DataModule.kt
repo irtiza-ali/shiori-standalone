@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.work.WorkManager
+import com.desarrollodroide.data.website.WebsiteMetadataQueue
 import com.desarrollodroide.common.result.ErrorHandler
 import com.desarrollodroide.data.helpers.CrashHandler
 import com.desarrollodroide.data.helpers.CrashHandlerImpl
@@ -25,6 +26,8 @@ import com.desarrollodroide.data.repository.FileRepository
 import com.desarrollodroide.data.repository.FileRepositoryImpl
 import com.desarrollodroide.data.repository.SettingsRepository
 import com.desarrollodroide.data.repository.SettingsRepositoryImpl
+import com.desarrollodroide.data.repository.DisabledSyncWorks
+import com.desarrollodroide.data.repository.LocalBookmarkLibrary
 import com.desarrollodroide.data.repository.SyncWorks
 import com.desarrollodroide.data.repository.SyncWorksImpl
 import com.desarrollodroide.data.repository.SystemRepository
@@ -36,7 +39,7 @@ import org.koin.android.ext.koin.androidContext
 import org.koin.core.qualifier.named
 import org.koin.dsl.module
 
-fun dataModule() = module {
+fun dataModule(standalone: Boolean = false) = module {
 
     val preferencesDataStoreQualifier = named("preferencesDataStore")
     val protoDataStoreQualifier = named("protoDataStore")
@@ -111,24 +114,19 @@ fun dataModule() = module {
         ) as SystemRepository
     }
 
-    single {
-        TagsRepositoryImpl(
-            apiService = get(),
-            tagsDao = get(),
-            errorHandler = get()
-        ) as TagsRepository
+    single { WorkManager.getInstance(get<Context>()) }
+    if (standalone) {
+        single { WebsiteMetadataQueue(workManager = get()) }
+        single { LocalBookmarkLibrary(database = get(), errorHandler = get(), websiteQueue = get()) }
+        single<TagsRepository> { get<LocalBookmarkLibrary>() }
+        single<SyncWorks> { DisabledSyncWorks }
+    } else {
+        single<TagsRepository> { TagsRepositoryImpl(apiService = get(), tagsDao = get(), errorHandler = get()) }
+        single<SyncWorks> { SyncWorksImpl(workManager = get(), bookmarksDao = get()) }
     }
 
     single { FileRemoteDataSource(client = get()) }
     single { ErrorHandlerImpl() as ErrorHandler }
-
-    single { WorkManager.getInstance(get<Context>()) }
-
-    single { SyncWorksImpl(
-        workManager = get(),
-        bookmarksDao = get(),
-        ) as SyncWorks
-    }
 
     single {
         CrashHandlerImpl(

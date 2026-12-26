@@ -1,5 +1,6 @@
 package com.desarrollodroide.pagekeeper.ui.feed.item
 
+import com.desarrollodroide.pagekeeper.BuildConfig
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -7,6 +8,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
@@ -54,8 +56,10 @@ fun ButtonsView(
             add(CardAction("Epub", painterResource(id = R.drawable.ic_book)) { actions.onClickEpub(getBookmark) })
         }
         val onClickSync = actions.onClickSync
-        if (onClickSync != null && !bookmark.id.isTimestampId()) {
-            add(CardAction("Update", rememberVectorPainter(Icons.Outlined.CloudUpload)) { onClickSync(getBookmark) })
+        if (onClickSync != null && (BuildConfig.STANDALONE || !bookmark.id.isTimestampId())) {
+            val label = if (BuildConfig.STANDALONE) "Fetch website details" else "Update"
+            val icon = if (BuildConfig.STANDALONE) Icons.Outlined.CloudDownload else Icons.Outlined.CloudUpload
+            add(CardAction(label, rememberVectorPainter(icon)) { onClickSync(getBookmark) })
         }
         actions.onClickDelete?.let { delete ->
             add(

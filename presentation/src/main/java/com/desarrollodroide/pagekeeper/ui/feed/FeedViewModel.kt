@@ -37,6 +37,7 @@ import com.desarrollodroide.data.helpers.SESSION_HAS_BEEN_EXPIRED
 import com.desarrollodroide.data.local.room.dao.BookmarksDao
 import com.desarrollodroide.data.mapper.toDomainModel
 import com.desarrollodroide.data.repository.BookmarkRefresh
+import com.desarrollodroide.data.repository.LocalBookmarkLibrary
 import com.desarrollodroide.data.repository.BookmarksRepository
 import com.desarrollodroide.data.repository.RequestRefusedException
 import com.desarrollodroide.data.repository.SyncWorks
@@ -70,6 +71,7 @@ class FeedViewModel(
     private val syncManager: SyncWorks,
     private val bookmarksRepository: BookmarksRepository,
     private val tagsRepository: TagsRepository,
+    private val localLibrary: LocalBookmarkLibrary? = null,
 
     ) : ViewModel() {
 
@@ -225,7 +227,7 @@ class FeedViewModel(
     }
 
     init {
-        viewModelScope.launch {
+        if (localLibrary == null) viewModelScope.launch {
             // Settings can move the session to a new address of the same server (#64). Read only
             // once at start, the feed went on asking the old address for every sync and thumbnail
             // until the app was relaunched. The sync worker can renew the session too, and with the
@@ -253,6 +255,7 @@ class FeedViewModel(
     }
 
     fun loadInitialData() {
+        if (localLibrary != null) return
         viewModelScope.launch {
             _serverUrl.value = settingsPreferenceDataSource.getUrl()
             if (_tagsState.value.data.isNullOrEmpty()) {
@@ -326,7 +329,7 @@ class FeedViewModel(
     }
 
     fun refreshFeed() {
-        retrieveAllRemoteBookmarks()
+        if (localLibrary == null) retrieveAllRemoteBookmarks()
     }
 
     /**
@@ -336,6 +339,28 @@ class FeedViewModel(
      * about a single card; this is one request. Room is the source of truth for the feed, so
      * writing the fresh row is all that is needed for the card to redraw.
      */
+    fun fetchWebsiteDetails(bookmark: Bookmark) {
+        val library = localLibrary ?: return
+        viewModelScope.launch {
+            try {
+                val outcome = library.fetchWebsiteDetails(bookmark.id)
+                if (outcome == null) {
+                    _transientMessage.value = "Automatic details are available for HTTPS links"
+                } else {
+                    _transientMessage.value = "Website details queued"
+                    outcome.collect { saved ->
+                        _transientMessage.value = if (saved) "Website details fetched" else "Could not fetch website details"
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Could not queue website details", e)
+                _transientMessage.value = "Could not queue website details"
+            }
+        }
+    }
+
     fun refreshBookmark(bookmark: Bookmark) {
         if (bookmark.id in _refreshingBookmarks.value) return
         viewModelScope.launch {
@@ -522,6 +547,16 @@ class FeedViewModel(
         if (selected.isEmpty() || tagNames.isEmpty()) return
         clearSelection()
         viewModelScope.launch {
+            if (localLibrary != null) {
+                try {
+                    localLibrary.tagBookmarks(selected.map { it.id }, tagNames)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    reportUntagged(selected, Result.ErrorType.Unknown(e)) { "Could not add tags. $it" }
+                }
+                return@launch
+            }
             // The server does not know a temporary id. These do not stay selected either: the upload
             // gives the card another id, and what was left selected would match nothing on screen.
             val (waiting, uploaded) = selected.partition { it.isTemporaryId }
@@ -674,6 +709,17 @@ class FeedViewModel(
 
     fun deleteLocalBookmark(bookmark: Bookmark) {
         viewModelScope.launch {
+            if (localLibrary != null) {
+                try {
+                    deleteBookmarkUseCase(bookmark)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.e(TAG, "Could not delete bookmark", e)
+                    _bookmarksUiState.error(errorMessage = "Could not delete bookmark")
+                }
+                return@launch
+            }
             deleteLocalBookmarkUseCase(bookmark).collect { result ->
                 if (result is Result.Success) {
                     deleteBookmark(bookmark = bookmark)

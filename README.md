@@ -155,3 +155,21 @@ Shiori is available for download on various platforms:
 ## License
 This project is licensed under the Apache License - see the [LICENSE](LICENSE) file for details.
 
+
+### Shiori Standalone
+
+The standalone flavor opens directly to the bookmark library and stores bookmarks and tags on the device. It accepts links from the Android share menu and supports local search and tag filters. Install it alongside the server client under the application ID `org.shiori.standalone`.
+
+Build the debug APK with JDK 21 and Android SDK Platform 37:
+
+```sh
+./gradlew :presentation:assembleStandaloneDebug
+```
+
+The APK is in `presentation/build/outputs/apk/standalone/debug/`.
+
+Shiori Standalone can fill in missing titles and descriptions from public HTTPS
+pages and cache a thumbnail or favicon. It saves the link immediately and queues
+the fetch until Android reports a network connection. Use **Fetch website
+details** on a bookmark to try again. Normalized URLs are checked for duplicates
+while ignoring the fragment; links that cannot be fetched can still be saved.

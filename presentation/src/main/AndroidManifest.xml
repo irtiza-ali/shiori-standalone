@@ -49,7 +49,7 @@
             user had typed. A separate task keeps it out of the main task without killing it.
         -->
         <activity android:name=".ui.bookmarkeditor.BookmarkEditorActivity"
-            android:label="Save in Shiori"
+            android:label="@string/share_target_name"
             android:exported="true"
             android:taskAffinity="${applicationId}.share"
             tools:ignore="DiscouragedApi">

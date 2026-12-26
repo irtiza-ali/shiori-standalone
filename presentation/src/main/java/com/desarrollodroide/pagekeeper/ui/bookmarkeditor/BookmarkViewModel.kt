@@ -1,5 +1,6 @@
 package com.desarrollodroide.pagekeeper.ui.bookmarkeditor
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.desarrollodroide.data.local.preferences.SettingsPreferenceDataSource
@@ -14,7 +15,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import com.desarrollodroide.data.repository.DuplicateBookmarkException
+import com.desarrollodroide.data.repository.LocalBookmarkLibrary
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
@@ -23,6 +29,7 @@ class BookmarkViewModel(
     private val bookmarkAdditionUseCase: AddBookmarkUseCase,
     private val editBookmarkUseCase: EditBookmarkUseCase,
     private val settingsPreferenceDataSource: SettingsPreferenceDataSource,
+    localLibrary: LocalBookmarkLibrary? = null,
 ) : ViewModel() {
 
     var autoAddBookmark: Boolean = false
@@ -48,17 +55,17 @@ class BookmarkViewModel(
         autoAddBookmark = settingsPreferenceDataSource.autoAddBookmarkFlow.first()
     }
 
-    val availableTags: StateFlow<List<Tag>> = bookmarkDatabase.getAll()
+    val availableTags: StateFlow<List<Tag>> = (localLibrary?.getLocalTags() ?: bookmarkDatabase.getAll()
         .map { bookmarks ->
             bookmarks.flatMap { it.tags }.distinct()
-        }
+        })
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = listOf()
         )
 
-    private var autoAddJob: Job? = null
+    private var autoAddJob: Deferred<Boolean>? = null
 
     /**
      * Saves the shared link with the defaults. The job ends once it is stored and queued.
@@ -69,7 +76,7 @@ class BookmarkViewModel(
     fun autoAddBookmark(
         url: String,
         title: String,
-    ): Job = autoAddJob ?: saveBookmark(
+    ): Deferred<Boolean> = autoAddJob ?: saveBookmark(
         url = url,
         title = title,
         tags = emptyList(),
@@ -85,7 +92,7 @@ class BookmarkViewModel(
         createArchive: Boolean,
         makeArchivePublic: Boolean,
         createEbook: Boolean
-    ) = viewModelScope.launch {
+    ) = save {
         bookmarkAdditionUseCase.invoke(
             bookmark = Bookmark(
                 url = url,
@@ -98,11 +105,27 @@ class BookmarkViewModel(
         )
     }
 
-    fun editBookmark(bookmark: Bookmark, editedFields: Set<EditedField>) = viewModelScope.launch {
+    fun editBookmark(bookmark: Bookmark, editedFields: Set<EditedField>) = save {
         editBookmarkUseCase.invoke(
             bookmark = bookmark,
             editedFields = editedFields,
         )
+    }
+
+    var saveErrorMessage: String = "Could not save bookmark"
+        private set
+
+    private fun save(write: suspend () -> Unit): Deferred<Boolean> = viewModelScope.async {
+        try {
+            write()
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            saveErrorMessage = if (e is DuplicateBookmarkException) e.message.orEmpty() else "Could not save bookmark"
+            Log.e("BookmarkViewModel", saveErrorMessage, e)
+            false
+        }
     }
 
     /** Shiori takes a new bookmark from an administrator only, and drops the connection on anybody else. */

@@ -1,5 +1,6 @@
 package com.desarrollodroide.pagekeeper.ui.feed.item
 
+import com.desarrollodroide.pagekeeper.BuildConfig
 import androidx.compose.material3.MenuDefaults
 import com.desarrollodroide.pagekeeper.extensions.asLocalBookmarkDate
 import androidx.compose.foundation.layout.Arrangement
@@ -62,7 +63,7 @@ fun SmallBookmarkView(
 
     Column {
         // The same rule as the full card: once asked, and the server had nothing, it is not pending.
-        if (bookmark.isPendingServerProcessing && !hasSettledEmpty) {
+        if (!BuildConfig.STANDALONE && bookmark.isPendingServerProcessing && !hasSettledEmpty) {
             PendingSyncBanner(
                 onRefresh = { actions.onClickRefresh(getBookmark) },
                 isRefreshing = isRefreshing,
@@ -118,7 +119,7 @@ fun SmallBookmarkView(
                 getBookmark = getBookmark,
                 actions = actions,
                 hasEbook = bookmark.hasEbook,
-                onClickSync = actions.onClickSync.takeUnless { bookmark.id.isTimestampId() },
+                onClickSync = actions.onClickSync.takeUnless { !BuildConfig.STANDALONE && bookmark.id.isTimestampId() },
             )
         }
     }
@@ -178,7 +179,7 @@ private fun BookmarkOverflowMenu(
             )
             if (onClickSync != null) {
                 DropdownMenuItem(
-                    text = { Text("Update") },
+                    text = { Text(if (BuildConfig.STANDALONE) "Fetch website details" else "Update") },
                     onClick = {
                         expanded.value = false
                         onClickSync(getBookmark)

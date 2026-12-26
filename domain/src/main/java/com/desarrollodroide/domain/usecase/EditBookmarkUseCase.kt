@@ -7,6 +7,7 @@ import com.desarrollodroide.model.Bookmark
 import com.desarrollodroide.model.EditedField
 import com.desarrollodroide.data.local.room.dao.BookmarksDao
 import com.desarrollodroide.data.mapper.toEntityModel
+import com.desarrollodroide.data.repository.LocalBookmarkLibrary
 import com.desarrollodroide.data.repository.SyncWorks
 import com.desarrollodroide.model.SyncOperationType
 import java.time.LocalDateTime
@@ -14,13 +15,15 @@ import java.time.format.DateTimeFormatter
 
 class EditBookmarkUseCase(
     private val bookmarksDao: BookmarksDao,
-    private val syncManager: SyncWorks
+    private val syncManager: SyncWorks,
+    private val localLibrary: LocalBookmarkLibrary? = null,
 ) {
     @RequiresApi(Build.VERSION_CODES.O)
     suspend operator fun invoke(
         bookmark: Bookmark,
         editedFields: Set<EditedField> = emptySet(),
     ) {
+        localLibrary?.let { return it.edit(bookmark, editedFields) }
         val updatedBookmark = bookmark.copy(
             modified = serverTimestampNow()
         )

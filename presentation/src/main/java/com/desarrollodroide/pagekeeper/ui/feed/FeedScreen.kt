@@ -1,5 +1,6 @@
 package com.desarrollodroide.pagekeeper.ui.feed
 
+import com.desarrollodroide.pagekeeper.BuildConfig
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Delete
 import com.desarrollodroide.pagekeeper.ui.components.DialogTone
@@ -102,10 +103,10 @@ fun FeedScreen(
         },
         onToggleSelection = { bookmark -> feedViewModel.toggleSelection(bookmark) },
         onBookmarkSelect = { bookmark ->
-            goToReadableContent(bookmark)
+            if (BuildConfig.STANDALONE) openUrlInBrowser(bookmark.url) else goToReadableContent(bookmark)
         },
         onRefreshFeed = {
-            feedViewModel.refreshFeed()
+            if (BuildConfig.STANDALONE) bookmarksPagingItems.refresh() else feedViewModel.refreshFeed()
         },
         onEditBookmark = whenAllowed(canChangeBookmarks) { bookmark ->
             feedViewModel.bookmarkSelected.value = bookmark
@@ -122,8 +123,12 @@ fun FeedScreen(
             feedViewModel.downloadFile(bookmark)
         },
         onClickSync = whenAllowed(canChangeBookmarks) { bookmark ->
-            feedViewModel.bookmarkToUpdateCache.value = bookmark
-            feedViewModel.showSyncDialog.value = true
+            if (BuildConfig.STANDALONE) {
+                feedViewModel.fetchWebsiteDetails(bookmark)
+            } else {
+                feedViewModel.bookmarkToUpdateCache.value = bookmark
+                feedViewModel.showSyncDialog.value = true
+            }
         },
         onRefreshBookmark = { bookmark ->
             feedViewModel.refreshBookmark(bookmark)
@@ -157,7 +162,8 @@ fun FeedScreen(
             tone = DialogTone.Danger,
             destructive = true,
             title = "Delete bookmark?",
-            content = "It is removed from this device and from the server. This can't be undone.",
+            content = if (BuildConfig.STANDALONE) "This bookmark will be deleted from your library."
+                else "It is removed from this device and from the server. This can't be undone.",
             confirmButton = "Delete",
             dismissButton = "Cancel",
             onConfirm = {

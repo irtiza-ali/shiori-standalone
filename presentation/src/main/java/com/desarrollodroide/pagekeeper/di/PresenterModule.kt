@@ -1,5 +1,6 @@
 package com.desarrollodroide.pagekeeper.di
 
+import com.desarrollodroide.pagekeeper.BuildConfig
 import com.desarrollodroide.pagekeeper.ui.feed.FeedViewModel
 import com.desarrollodroide.pagekeeper.ui.archive.ArchiveViewModel
 import com.desarrollodroide.pagekeeper.ui.tags.TagsViewModel
@@ -48,6 +49,7 @@ fun presenterModule() = module {
             syncManager = get(),
             bookmarksRepository = get(),
             tagsRepository = get(),
+            localLibrary = if (BuildConfig.STANDALONE) get() else null,
         )
     }
 
@@ -76,6 +78,7 @@ fun presenterModule() = module {
             bookmarkAdditionUseCase = get(),
             editBookmarkUseCase = get(),
             settingsPreferenceDataSource = get(),
+            localLibrary = if (BuildConfig.STANDALONE) get() else null,
         )
     }
 

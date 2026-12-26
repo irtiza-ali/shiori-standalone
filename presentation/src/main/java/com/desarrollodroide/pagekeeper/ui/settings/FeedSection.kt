@@ -1,5 +1,6 @@
 package com.desarrollodroide.pagekeeper.ui.settings
 
+import com.desarrollodroide.pagekeeper.BuildConfig
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Sell
@@ -51,13 +52,15 @@ fun FeedSection(
             checked = compactView,
             onCheckedChange = onCompactViewChanged
         )
-        SwitchOption(
-            title = "Two panes on large screens",
-            icon = Icons.Filled.ViewColumn,
-            subtitle = "Read an article beside the list instead of over it",
-            checked = useTwoPaneLayout,
-            onCheckedChange = onUseTwoPaneLayoutChanged
-        )
+        if (!BuildConfig.STANDALONE) {
+            SwitchOption(
+                title = "Two panes on large screens",
+                icon = Icons.Filled.ViewColumn,
+                subtitle = "Read an article beside the list instead of over it",
+                checked = useTwoPaneLayout,
+                onCheckedChange = onUseTwoPaneLayoutChanged
+            )
+        }
         ClickableOption(
             title = "Manage tags",
             icon = Icons.Filled.Style,

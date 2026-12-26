@@ -1,6 +1,12 @@
 package com.desarrollodroide.pagekeeper.ui.bookmarkeditor
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import com.desarrollodroide.pagekeeper.BuildConfig
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.runtime.Composable
@@ -48,6 +54,9 @@ fun BookmarkEditorScreen(
             }
         )
     }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var saving by remember { mutableStateOf(false) }
     BackHandler {
         onBack()
     }
@@ -61,37 +70,48 @@ fun BookmarkEditorScreen(
         assignedTags = assignedTags,
         availableTags = availableTags,
         saveBookmark = {
-            when (bookmarkEditorType) {
-                BookmarkEditorType.ADD, BookmarkEditorType.ADD_MANUALLY -> {
-                    bookmarkViewModel.saveBookmark(
-                        // google.es is not something the server can fetch; https://google.es is.
-                        url = normalizeBookmarkUrl(currentUrl),
-                        title = bookmark.title,
-                        tags = assignedTags.value,
-                        createArchive = localCreateArchive,
-                        makeArchivePublic = localMakeArchivePublic,
-                        createEbook = localCreateEbook
-                    )
-                }
-                BookmarkEditorType.EDIT -> {
-                    val editedFields = buildSet {
-                        if (currentTitle != bookmark.title) add(EditedField.TITLE)
-                        if (currentExcerpt != bookmark.excerpt) add(EditedField.EXCERPT)
-                    }
-                    bookmarkViewModel.editBookmark(
-                        bookmark = bookmark.copy(
+            if (!saving) {
+                saving = true
+                val save = when (bookmarkEditorType) {
+                    BookmarkEditorType.ADD, BookmarkEditorType.ADD_MANUALLY -> {
+                        bookmarkViewModel.saveBookmark(
+                            // google.es is not something the server can fetch; https://google.es is.
+                            url = normalizeBookmarkUrl(currentUrl),
                             title = currentTitle.trim(),
-                            excerpt = currentExcerpt.trim(),
                             tags = assignedTags.value,
-                            createEbook = bookmark.hasEbook,
-                            createArchive = bookmark.hasArchive,
-                            public = if (localMakeArchivePublic) 1 else 0,
-                        ),
-                        editedFields = editedFields,
-                    )
+                            createArchive = localCreateArchive,
+                            makeArchivePublic = localMakeArchivePublic,
+                            createEbook = localCreateEbook
+                        )
+                    }
+                    BookmarkEditorType.EDIT -> {
+                        val editedFields = buildSet {
+                            if (currentTitle != bookmark.title) add(EditedField.TITLE)
+                            if (currentExcerpt != bookmark.excerpt) add(EditedField.EXCERPT)
+                        }
+                        bookmarkViewModel.editBookmark(
+                            bookmark = bookmark.copy(
+                                url = if (BuildConfig.STANDALONE) normalizeBookmarkUrl(currentUrl) else bookmark.url,
+                                title = currentTitle.trim(),
+                                excerpt = currentExcerpt.trim(),
+                                tags = assignedTags.value,
+                                createEbook = bookmark.hasEbook,
+                                createArchive = bookmark.hasArchive,
+                                public = if (localMakeArchivePublic) 1 else 0,
+                            ),
+                            editedFields = editedFields,
+                        )
+                    }
+                }
+                scope.launch {
+                    if (save.await()) {
+                        onBack()
+                    } else {
+                        saving = false
+                        Toast.makeText(context, bookmarkViewModel.saveErrorMessage, Toast.LENGTH_LONG).show()
+                    }
                 }
             }
-            onBack()
         },
         onBackClick = onBack,
         createArchive = localCreateArchive,

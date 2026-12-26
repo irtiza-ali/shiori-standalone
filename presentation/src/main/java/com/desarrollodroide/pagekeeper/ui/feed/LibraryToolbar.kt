@@ -1,5 +1,6 @@
 package com.desarrollodroide.pagekeeper.ui.feed
 
+import com.desarrollodroide.pagekeeper.BuildConfig
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -88,7 +89,7 @@ internal fun LibraryToolbar(
     val scheme = MaterialTheme.colorScheme
     val tools: @Composable RowScope.() -> Unit = {
         ToolbarButton(icon = Icons.Outlined.Sell, description = "Tags", onClick = onTagsClick)
-        SyncButton(pendingJobs = pendingJobs, onClick = onSyncClick)
+        if (!BuildConfig.STANDALONE) SyncButton(pendingJobs = pendingJobs, onClick = onSyncClick)
         ToolbarButton(icon = Icons.Outlined.Settings, description = "Settings", onClick = onSettingsClick)
     }
     if (onAddClick == null) {
