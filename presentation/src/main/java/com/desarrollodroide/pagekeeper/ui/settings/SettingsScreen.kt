@@ -209,6 +209,7 @@ fun SettingsScreen(
                 serverVersion = serverVersion,
                 serverUrl = serverUrl,
                 onChangeServer = { changingServer = true },
+                onLibraryReplacement = settingsViewModel::refreshBackupAppearance,
             )
         }
     }
@@ -248,8 +249,10 @@ fun SettingsContent(
     serverVersion: String,
     serverUrl: String,
     onChangeServer: () -> Unit = {},
+    onLibraryReplacement: () -> Unit = {},
 ) {
     val context = LocalContext.current
+    val backupActions = if (BuildConfig.STANDALONE) rememberLibraryBackupActions(onLibraryReplacement) else null
     // The archive viewer's session cookie and cached pages go with the session, whichever way the
     // logout ended (see ArchiveWebData).
     LaunchedEffect(logoutUiState.data, logoutUiState.error) {
@@ -334,6 +337,7 @@ fun SettingsContent(
                 onClearCache = onClearCache
             )
         }
+        if (backupActions != null) item { LibraryBackupSection(backupActions) }
         if (BuildConfig.FLAVOR == "staging") {
             item {
                 DebugSection(

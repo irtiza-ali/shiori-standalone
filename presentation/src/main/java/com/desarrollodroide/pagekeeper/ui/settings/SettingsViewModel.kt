@@ -60,6 +60,13 @@ class SettingsViewModel(
 
     val useDynamicColors = MutableStateFlow(false)
     val themeMode = MutableStateFlow(ThemeMode.AUTO)
+
+    fun refreshBackupAppearance() {
+        viewModelScope.launch {
+            themeMode.value = settingsPreferenceDataSource.getThemeMode()
+            useDynamicColors.value = settingsPreferenceDataSource.getUseDynamicColors()
+        }
+    }
     // These were plain vars written from a coroutine and read straight from composition. Compose
     // never saw them change, so the server url and the version footer stayed blank unless some
     // other state happened to force a recomposition after loadSettings() had finished.

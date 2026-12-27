@@ -1,0 +1,112 @@
+package com.desarrollodroide.data.backup
+
+import androidx.datastore.core.DataStoreFactory
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.room.Room
+import androidx.test.platform.app.InstrumentationRegistry
+import com.desarrollodroide.data.helpers.ThemeMode
+import com.desarrollodroide.data.local.datastore.HideTagSerializer
+import com.desarrollodroide.data.local.datastore.RememberUserPreferencesSerializer
+import com.desarrollodroide.data.local.datastore.SystemPreferencesSerializer
+import com.desarrollodroide.data.local.datastore.UserPreferencesSerializer
+import com.desarrollodroide.data.local.preferences.SettingsPreferencesDataSourceImpl
+import com.desarrollodroide.data.local.room.database.BookmarksDatabase
+import com.desarrollodroide.data.mapper.toDomainModel
+import com.desarrollodroide.data.repository.ErrorHandlerImpl
+import com.desarrollodroide.data.repository.LocalBookmarkLibrary
+import com.desarrollodroide.data.website.storeArticle
+import com.desarrollodroide.model.Bookmark
+import com.desarrollodroide.model.Tag
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.net.URI
+import java.util.Base64
+import java.util.UUID
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class LibraryBackupTest {
+    @Test
+    fun fullBackupMergesByUrlAndCanReplaceTheLibraryAndPortableSettings() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val folder = File(context.cacheDir, "backup-test-${UUID.randomUUID()}").apply { mkdir() }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val source = Room.inMemoryDatabaseBuilder(context, BookmarksDatabase::class.java).build()
+        val target = Room.inMemoryDatabaseBuilder(context, BookmarksDatabase::class.java).build()
+        try {
+            val sourceFolder = File(folder, "source").apply { mkdir() }
+            val targetFolder = File(folder, "target").apply { mkdir() }
+            val sourcePreferences = preferences(sourceFolder, scope)
+            val targetPreferences = preferences(targetFolder, scope)
+            val writer = LibraryBackup(source, sourcePreferences, sourceFolder)
+            val reader = LibraryBackup(target, targetPreferences, targetFolder)
+            val url = "https://example.com/article"
+            val imageData = Base64.getDecoder().decode(PNG)
+            val article = """<p>Text saved offline.</p><img src="data:image/png;base64,$PNG">"""
+            val image = File(sourceFolder, "website-test.img").apply { writeBytes(imageData) }
+            val bookmark = Bookmark.mock().copy(
+                url = "$url#source", title = "Source title", tags = listOf(Tag(-1, "Reading")),
+                hasContent = false, imageURL = image.toURI().toString(),
+            )
+            val sourceLibrary = LocalBookmarkLibrary(source, ErrorHandlerImpl())
+            sourceLibrary.add(bookmark)
+            val record = source.bookmarksDao().getAll().first().single()
+            source.bookmarksDao().setArticleRequest(record.id, record.url, "request")
+            storeArticle(source, record.id, "request", record.url, article)
+            val hidden = source.tagDao().getAllTags().first().single().toDomainModel()
+            sourceLibrary.createTag("", "", "Unused").first()
+            sourcePreferences.setHideTag(hidden)
+            sourcePreferences.setCompactView(true)
+            sourcePreferences.setTheme(ThemeMode.DARK)
+
+            val output = ByteArrayOutputStream()
+            assertEquals(1, writer.export(BookmarkFileFormat.ZIP) { output })
+            val plan = reader.prepare { output.toByteArray().inputStream() }
+            assertTrue(plan.canReplace)
+            val targetLibrary = LocalBookmarkLibrary(target, ErrorHandlerImpl())
+            targetLibrary.add(bookmark.copy(url = "$url#other", title = "Keep this title", tags = listOf(Tag(-1, "Local")), imageURL = ""))
+            targetLibrary.add(bookmark.copy(url = "https://example.org/", title = "Keep this bookmark", tags = emptyList(), imageURL = ""))
+            assertEquals(BookmarkImportResult(0, 1, 0), reader.restore(plan, replace = false))
+            assertEquals(BookmarkImportResult(0, 1, 0), reader.restore(plan, replace = false))
+            val merged = target.bookmarksDao().getAll().first().single { it.url.startsWith(url) }
+            assertEquals("Keep this title", merged.title)
+            assertEquals(setOf("Local", "Reading"), merged.tags.map { it.name }.toSet())
+            assertEquals(2, target.bookmarksDao().getAll().first().size)
+            assertTrue(target.bookmarkHtmlDao().getBookmarkHtml(merged.id)?.readableContentHtml.orEmpty().contains(PNG))
+            assertArrayEquals(imageData, File(URI(merged.imageURL)).readBytes())
+
+            assertEquals(BookmarkImportResult(1, 0, 0), reader.restore(plan, replace = true))
+            val restored = target.bookmarksDao().getAll().first().single()
+            assertEquals("Source title", restored.title)
+            assertEquals(setOf("Reading", "Unused"), target.tagDao().getAllTags().first().map { it.name }.toSet())
+            assertEquals(restored.tags.single().id, targetPreferences.hideTagFlow.first()?.id)
+            assertTrue(targetPreferences.compactViewFlow.first())
+            assertEquals(ThemeMode.DARK, targetPreferences.getThemeMode())
+        } finally {
+            source.close()
+            target.close()
+            scope.cancel()
+            folder.deleteRecursively()
+        }
+    }
+
+    private fun preferences(folder: File, scope: CoroutineScope) = SettingsPreferencesDataSourceImpl(
+        dataStore = PreferenceDataStoreFactory.create(scope = scope) { File(folder, "user.preferences_pb") },
+        protoDataStore = DataStoreFactory.create(UserPreferencesSerializer, scope = scope) { File(folder, "session.pb") },
+        rememberUserProtoDataStore = DataStoreFactory.create(RememberUserPreferencesSerializer, scope = scope) { File(folder, "remember.pb") },
+        systemPreferences = DataStoreFactory.create(SystemPreferencesSerializer, scope = scope) { File(folder, "system.pb") },
+        hideTagDataStore = DataStoreFactory.create(HideTagSerializer, scope = scope) { File(folder, "tag.pb") },
+    )
+
+    private companion object {
+        const val PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jC6sAAAAASUVORK5CYII="
+    }
+}

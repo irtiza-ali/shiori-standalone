@@ -73,8 +73,8 @@ android {
         create("standalone") {
             dimension = "version"
             applicationId = "org.shiori.standalone"
-            versionCode = (findProperty("versionCode") as String).toInt() + 2
-            versionNameSuffix = "-standalone.3"
+            versionCode = (findProperty("versionCode") as String).toInt() + 3
+            versionNameSuffix = "-standalone.4"
             buildConfigField("boolean", "STANDALONE", "true")
             resValue("string", "app_name", "Shiori Standalone")
             resValue("string", "share_target_name", "Save in Shiori Standalone")

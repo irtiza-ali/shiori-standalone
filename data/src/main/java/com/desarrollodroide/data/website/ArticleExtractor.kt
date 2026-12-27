@@ -2,6 +2,7 @@ package com.desarrollodroide.data.website
 
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import org.jsoup.safety.Cleaner
@@ -52,6 +53,35 @@ internal object ArticleExtractor {
         return html
     }
 
+    fun sanitizeRestoredHtml(html: String): String {
+        val source = Jsoup.parseBodyFragment(html)
+        val policy = Safelist(articleSafelist)
+            .removeProtocols("img", "src", "https")
+            .addProtocols("img", "src", "data")
+        val cleaned = Cleaner(policy).clean(source).body()
+        cleaned.select("img").forEach { picture ->
+            val sourceUrl = picture.attr("src")
+            val header = sourceUrl.substringBefore(',')
+            val mime = header.removePrefix("data:").removeSuffix(";base64")
+            val bytes = runCatching { Base64.getDecoder().decode(sourceUrl.substringAfter(',', "")) }.getOrNull()
+            if (header != "data:$mime;base64" || bytes == null || bytes.size > 96 * 1024 ||
+                rasterImageMime(bytes) != mime
+            ) picture.remove()
+        }
+        return cleaned.html()
+    }
+
     private fun readableLength(element: Element): Int =
         element.select("p, blockquote, pre").sumOf { it.text().length }
+}
+
+internal fun rasterImageMime(bytes: ByteArray): String? {
+    val header = bytes.take(12).map { it.toInt() and 255 }
+    return when {
+        header.take(8) == listOf(137, 80, 78, 71, 13, 10, 26, 10) -> "image/png"
+        header.take(3) == listOf(255, 216, 255) -> "image/jpeg"
+        header.take(6) in listOf(listOf(71, 73, 70, 56, 55, 97), listOf(71, 73, 70, 56, 57, 97)) -> "image/gif"
+        header.take(4) == listOf(82, 73, 70, 70) && header.drop(8) == listOf(87, 69, 66, 80) -> "image/webp"
+        else -> null
+    }
 }

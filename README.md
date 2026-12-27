@@ -179,3 +179,18 @@ a public HTTPS page. Downloads can wait for connectivity, and a saved copy
 opens offline with any small images that were downloaded with it. You can
 refresh or remove an individual copy from the reader, or clear all offline
 articles in **Settings → Data**.
+
+Use **Settings → Backup and import** to move your library between devices.
+
+- Export browser-compatible HTML or import a Netscape HTML export from a browser
+  or Shiori's `shiori export bookmarks.html` command. Imported browser folders
+  become tags. HTML carries bookmark links, titles, dates, descriptions, and tags.
+- Export JSON for portable bookmark metadata and tags.
+- Export a full ZIP to include offline articles, embedded article images, available
+  bookmark thumbnails, tags, and portable standalone settings. Store the ZIP
+  somewhere you can access from the new device.
+
+Import defaults to **Merge**. Matching links ignore URL fragments. Merge combines
+tags and keeps existing titles, notes, images, and saved articles when present.
+**Replace** is available for a validated ZIP and requires an extra confirmation.
+It replaces the library and restores the portable settings in the backup.
