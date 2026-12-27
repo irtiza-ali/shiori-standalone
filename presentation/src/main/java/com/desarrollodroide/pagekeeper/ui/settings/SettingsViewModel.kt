@@ -1,5 +1,7 @@
 package com.desarrollodroide.pagekeeper.ui.settings
 
+import com.desarrollodroide.pagekeeper.BuildConfig
+
 import android.util.Log
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -217,8 +219,10 @@ class SettingsViewModel(
         viewModelScope.launch {
             useDynamicColors.value = settingsPreferenceDataSource.getUseDynamicColors()
             themeMode.value = settingsPreferenceDataSource.getThemeMode()
-            _serverVersion.value = settingsPreferenceDataSource.getServerVersion()
-            _serverUrl.value = settingsPreferenceDataSource.getUrl()
+            if (!BuildConfig.STANDALONE) {
+                _serverVersion.value = settingsPreferenceDataSource.getServerVersion()
+                _serverUrl.value = settingsPreferenceDataSource.getUrl()
+            }
         }
     }
 

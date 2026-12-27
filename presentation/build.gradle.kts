@@ -3,6 +3,19 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val standaloneSigningVariables = listOf(
+    "SHIORI_STANDALONE_KEYSTORE",
+    "SHIORI_STANDALONE_STORE_PASSWORD",
+    "SHIORI_STANDALONE_KEY_ALIAS",
+    "SHIORI_STANDALONE_KEY_PASSWORD",
+)
+val standaloneSigning = standaloneSigningVariables.associateWith { providers.environmentVariable(it).orNull }
+val hasStandaloneSigning = standaloneSigning.values.any { it != null }
+if (hasStandaloneSigning) {
+    val missing = standaloneSigning.filterValues { it.isNullOrBlank() }.keys
+    require(missing.isEmpty()) { "Missing standalone signing variables: ${missing.joinToString()}" }
+}
+
 android {
     namespace = "com.desarrollodroide.pagekeeper"
     compileSdk = (findProperty("compileSdkVersion") as String).toInt()
@@ -43,6 +56,12 @@ android {
             storeFile = file("${System.getenv("GITHUB_WORKSPACE")}/key_store.jks")
             storePassword = System.getenv("RELEASE_STORE_PASSWORD")
         }
+        if (hasStandaloneSigning) create("standaloneRelease") {
+            storeFile = file(checkNotNull(standaloneSigning["SHIORI_STANDALONE_KEYSTORE"]))
+            storePassword = standaloneSigning["SHIORI_STANDALONE_STORE_PASSWORD"]
+            keyAlias = standaloneSigning["SHIORI_STANDALONE_KEY_ALIAS"]
+            keyPassword = standaloneSigning["SHIORI_STANDALONE_KEY_PASSWORD"]
+        }
     }
 
     buildTypes {
@@ -73,8 +92,9 @@ android {
         create("standalone") {
             dimension = "version"
             applicationId = "org.shiori.standalone"
-            versionCode = (findProperty("versionCode") as String).toInt() + 3
-            versionNameSuffix = "-standalone.4"
+            versionCode = (findProperty("versionCode") as String).toInt() + 6
+            versionNameSuffix = "-standalone.7"
+            if (hasStandaloneSigning) signingConfig = signingConfigs.getByName("standaloneRelease")
             buildConfigField("boolean", "STANDALONE", "true")
             resValue("string", "app_name", "Shiori Standalone")
             resValue("string", "share_target_name", "Save in Shiori Standalone")

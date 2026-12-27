@@ -141,9 +141,13 @@ class FeedViewModel(
      * administrator only, and refuses the rest by dropping the connection: the change was retried
      * for minutes and ended in a "Failed" with no reason.
      */
-    val canChangeBookmarks: StateFlow<Boolean> = settingsPreferenceDataSource.getUser()
-        .map { !it.account.isKnownNotAdmin }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+    val canChangeBookmarks: StateFlow<Boolean> = if (localLibrary != null) {
+        MutableStateFlow(true).asStateFlow()
+    } else {
+        settingsPreferenceDataSource.getUser()
+            .map { !it.account.isKnownNotAdmin }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+    }
 
     val useTwoPaneLayout: StateFlow<Boolean> = settingsPreferenceDataSource.useTwoPaneLayoutFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)

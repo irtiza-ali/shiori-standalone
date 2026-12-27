@@ -23,6 +23,8 @@
 
 <div align="center">
   <h3>
+    <a href="#shiori-standalone">Standalone</a>
+    <span> | </span>
     <a href="#description">Description</a>
     <span> | </span>
     <a href="#screenshots">Screenshots</a>
@@ -43,7 +45,12 @@
 
 ## Description
 
-An Android client for [Shiori](https://github.com/go-shiori/shiori), the self-hosted bookmark
+**Shiori Standalone** is an Android bookmark library for Android 8.0 and later.
+It stores bookmarks, tags, and downloaded articles on your phone. The library
+opens without an account or server, and you can move it to another device with
+a ZIP backup. See [standalone setup and builds](#shiori-standalone).
+
+The original Android client connects to [Shiori](https://github.com/go-shiori/shiori), the self-hosted bookmark
 manager. It talks to a server you run yourself: there is no account to sign up for and no service
 behind the app, only your own.
 
@@ -166,7 +173,9 @@ Build the debug APK with JDK 21 and Android SDK Platform 37:
 ./gradlew :presentation:assembleStandaloneDebug
 ```
 
-The APK is in `presentation/build/outputs/apk/standalone/debug/`.
+The APK is in `presentation/build/outputs/apk/standalone/debug/`. For a smaller
+test APK, use the optimized build described below. Both test builds can
+upgrade an earlier standalone APK signed with the same test key.
 
 Shiori Standalone can fill in missing titles and descriptions from public HTTPS
 pages and cache a thumbnail or favicon. It saves the link immediately and queues
@@ -174,11 +183,18 @@ the fetch until Android reports a network connection. Use **Fetch website
 details** on a bookmark to try again. Normalized URLs are checked for duplicates
 while ignoring the fragment; links that cannot be fetched can still be saved.
 
-Open a bookmark and choose **Download article** to save a readable copy from
-a public HTTPS page. Downloads can wait for connectivity, and a saved copy
-opens offline with any small images that were downloaded with it. You can
-refresh or remove an individual copy from the reader, or clear all offline
-articles in **Settings → Data**.
+Shiori queues an offline article automatically when you save a public HTTPS
+bookmark (including from Android's share menu) or change its URL. The bookmark
+is saved immediately, and the download waits for a connection. Change this
+behavior under **Settings → Defaults → Download articles automatically**.
+
+For bookmarks already in your library, open the bookmark and choose
+**Download article**. Once it shows **Available offline**, you can read the
+saved text and any embedded images without a connection. The title scrolls
+with the article. Use **Refresh copy** or **Remove copy** in the reader, or
+clear all copies under **Settings → Data**. Some sites need a login or
+JavaScript to display their text. Use **Original** when Shiori cannot extract
+a readable copy.
 
 Use **Settings → Backup and import** to move your library between devices.
 
@@ -194,3 +210,26 @@ Import defaults to **Merge**. Matching links ignore URL fragments. Merge combine
 tags and keeps existing titles, notes, images, and saved articles when present.
 **Replace** is available for a validated ZIP and requires an extra confirmation.
 It replaces the library and restores the portable settings in the backup.
+
+### Build a standalone release
+
+Use JDK 21 and the Android SDK versions in `gradle.properties`. To test the
+optimized build with your existing developer signing key, run
+`./gradlew :presentation:assembleStandaloneMinified`. For distribution, set
+these environment variables in your build environment and run
+`./gradlew :presentation:assembleStandaloneRelease`.
+
+The optimized test APK is in `presentation/build/outputs/apk/standalone/minified/`.
+It uses the test signing key and can be installed over a matching debug build.
+
+- `SHIORI_STANDALONE_KEYSTORE` points to the release keystore on disk.
+- `SHIORI_STANDALONE_STORE_PASSWORD`, `SHIORI_STANDALONE_KEY_ALIAS`, and
+  `SHIORI_STANDALONE_KEY_PASSWORD` supply the matching signing credentials.
+
+Verify the output in `presentation/build/outputs/apk/standalone/release/` with
+Android SDK Build Tools `apksigner verify --print-certs` before publishing. Keep
+the release keystore and its credentials in your maintainer's secret storage.
+Android requires the same signing certificate for in-place updates. If moving
+from a debug APK to a separately signed release, export a full ZIP to a location
+outside the app, verify the ZIP is readable, then uninstall the debug app,
+install the release, and import the ZIP from **Settings → Backup and import**.

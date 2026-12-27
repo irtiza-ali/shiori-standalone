@@ -1,9 +1,11 @@
 package com.desarrollodroide.pagekeeper.ui.readablecontent
 
+import android.content.Context
 import android.content.Intent
 import android.content.ActivityNotFoundException
 import android.widget.Toast
 import android.os.Build
+import android.text.TextUtils
 import android.view.View
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -53,9 +55,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -107,20 +111,41 @@ fun ReadableContentScreen(
 
     val context = LocalContext.current
     val readableContentState by readableContentViewModel.readableContentState.collectAsState()
-    val offlineArticle by readableContentViewModel.offlineArticle.collectAsState()
+    val offlineArticle = readableContentViewModel.offlineArticle.collectAsState().value
+    val savedHtml = offlineArticle?.html
     val listState = rememberLazyListState()
-    val progress by remember {
-        derivedStateOf { readingProgress(listState, if (BuildConfig.STANDALONE) 2 else 1) }
+    val listProgress by remember {
+        derivedStateOf { readingProgress(listState) }
     }
+    var webProgress by remember(bookmarkId, savedHtml) { mutableFloatStateOf(0f) }
+    val progress = if (BuildConfig.STANDALONE && savedHtml != null) webProgress else listProgress
     // Not persisted: a size for this reading, not a preference to manage in Settings.
     var textSizeStep by rememberSaveable { mutableIntStateOf(DefaultTextSizeStep) }
+    val header: @Composable () -> Unit = {
+        TopSection(
+            title = bookmarkTitle,
+            date = bookmarkDate,
+            url = bookmarkUrl,
+            onClick = { openUrlInBrowser(bookmarkUrl) },
+            onClose = if (embeddedInPane) onBack else null,
+        )
+    }
+    val offlineControls: @Composable () -> Unit = {
+        offlineArticle?.let { article ->
+            OfflineArticleControls(
+                article = article,
+                onDownload = { readableContentViewModel.downloadArticle(bookmarkId) },
+                onRemove = { readableContentViewModel.removeArticle(bookmarkId) },
+            )
+        }
+    }
 
     Scaffold(
         topBar = {
-            if (embeddedInPane) {
+            if (embeddedInPane && !(BuildConfig.STANDALONE && savedHtml != null)) {
                 ReadingProgress(progress = progress)
             } else {
-                ReaderTopBar(onBack = onBack, progress = progress)
+                ReaderTopBar(onBack = onBack, progress = progress, insetStatusBar = !embeddedInPane)
             }
         },
         // The feed's scaffold has already inset this pane below the status bar. Left at the
@@ -135,6 +160,25 @@ fun ReadableContentScreen(
         ) {
             if (readableContentState.isLoading) {
                 InfiniteProgressDialog(onDismissRequest = {})
+            } else if (BuildConfig.STANDALONE && savedHtml != null) {
+                Column(Modifier.fillMaxSize().padding(top = 8.dp, bottom = 88.dp)) {
+                    offlineControls()
+                    val readerHtml = remember(bookmarkTitle, bookmarkUrl, bookmarkDate, savedHtml) {
+                        val title = TextUtils.htmlEncode(bookmarkTitle.ifBlank { bookmarkUrl })
+                        val date = TextUtils.htmlEncode(bookmarkDate)
+                        """<header class="shiori-bookmark"><h1>$title</h1><p>$date</p></header>$savedHtml"""
+                    }
+                    // A long page measured at its full document height can exceed the software
+                    // WebView layer's bitmap limit on older Android builds. Give the WebView a
+                    // fixed viewport so it draws and scrolls the page itself.
+                    ArticleWebView(
+                        html = readerHtml,
+                        isRtl = isRtl,
+                        textZoom = TextZoomSteps[textSizeStep],
+                        modifier = Modifier.weight(1f, fill = true),
+                        onProgress = { webProgress = it },
+                    )
+                }
             } else {
                 LazyColumn(
                     state = listState,
@@ -142,31 +186,8 @@ fun ReadableContentScreen(
                     // Room for the floating toolbar, so the last lines can scroll clear of it.
                     contentPadding = PaddingValues(top = 8.dp, bottom = 104.dp),
                 ) {
-                    item {
-                        TopSection(
-                            title = bookmarkTitle,
-                            date = bookmarkDate,
-                            url = bookmarkUrl,
-                            onClick = { openUrlInBrowser(bookmarkUrl) },
-                            onClose = if (embeddedInPane) onBack else null,
-                        )
-                    }
-                    if (BuildConfig.STANDALONE) {
-                        item {
-                            offlineArticle?.let { article ->
-                                OfflineArticleControls(
-                                    article = article,
-                                    onDownload = { readableContentViewModel.downloadArticle(bookmarkId) },
-                                    onRemove = { readableContentViewModel.removeArticle(bookmarkId) },
-                                )
-                            }
-                        }
-                        offlineArticle?.html?.let { html ->
-                            item {
-                                ArticleWebView(html, isRtl, TextZoomSteps[textSizeStep])
-                            }
-                        }
-                    } else item {
+                    item { header() }
+                    if (BuildConfig.STANDALONE) item { offlineControls() } else item {
                         readableContentState.error?.let { error ->
                             ErrorView(errorMessage = error)
                         } ?: readableContentState.data?.let { readableMessage ->
@@ -237,12 +258,12 @@ private fun OfflineArticleControls(
 
 /** Back, in a tonal circle, and how far through the article the reader is. */
 @Composable
-private fun ReaderTopBar(onBack: () -> Unit, progress: Float) {
+private fun ReaderTopBar(onBack: () -> Unit, progress: Float, insetStatusBar: Boolean) {
     Surface(color = MaterialTheme.colorScheme.surface) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.statusBars),
+                .windowInsetsPadding(if (insetStatusBar) WindowInsets.statusBars else WindowInsets(0)),
         ) {
             Row(
                 modifier = Modifier
@@ -328,8 +349,15 @@ private fun ReaderToolbar(
  * reader's place instead of reloading the page.
  */
 @Composable
-private fun ArticleWebView(html: String, isRtl: Boolean, textZoom: Int) {
+private fun ArticleWebView(
+    html: String,
+    isRtl: Boolean,
+    textZoom: Int,
+    modifier: Modifier = Modifier,
+    onProgress: ((Float) -> Unit)? = null,
+) {
     val colors = MaterialTheme.colorScheme
+    val reportProgress by rememberUpdatedState(onProgress)
     val document = remember(html, colors, isRtl) {
         buildString {
             append("<!DOCTYPE html><html><head>")
@@ -342,11 +370,14 @@ private fun ArticleWebView(html: String, isRtl: Boolean, textZoom: Int) {
         }
     }
     AndroidView(
-        modifier = Modifier.fillMaxWidth().clipToBounds(),
+        modifier = modifier.fillMaxWidth().clipToBounds(),
         factory = { context ->
-            WebView(context).apply {
+            ReaderWebView(context).apply {
                 if (BuildConfig.STANDALONE && Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q) {
                     setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+                }
+                setOnScrollChangeListener { _, _, _, _, _ ->
+                    reportProgress?.invoke(progress())
                 }
                 webViewClient = object : WebViewClient() {
                     override fun shouldOverrideUrlLoading(
@@ -394,14 +425,23 @@ private fun ArticleWebView(html: String, isRtl: Boolean, textZoom: Int) {
  * The article is one list item, measured by how much of it has scrolled past the top of
  * the viewport against how much of it can.
  */
-private fun readingProgress(state: LazyListState, articleIndex: Int): Float {
+private fun readingProgress(state: LazyListState): Float {
     val info = state.layoutInfo
-    val article = info.visibleItemsInfo.firstOrNull { it.index == articleIndex }
-        ?: return if (state.firstVisibleItemIndex > articleIndex) 1f else 0f
+    val article = info.visibleItemsInfo.firstOrNull { it.index == 1 }
+        ?: return if (state.firstVisibleItemIndex > 1) 1f else 0f
     val viewport = info.viewportEndOffset - info.viewportStartOffset
     val scrollable = (article.size - viewport).coerceAtLeast(1)
     val scrolled = (-article.offset).coerceIn(0, scrollable)
     return scrolled.toFloat() / scrollable
+}
+
+private class ReaderWebView(context: Context) : WebView(context) {
+    fun progress(): Float {
+        val scrollable = computeVerticalScrollRange() - computeVerticalScrollExtent()
+        return if (scrollable > 0) {
+            (computeVerticalScrollOffset().toFloat() / scrollable).coerceIn(0f, 1f)
+        } else 0f
+    }
 }
 
 /** The article's typography: a serif to read, the app's heavy sans for headings, theme colours. */
@@ -424,6 +464,9 @@ private fun readerCss(colors: ColorScheme, isRtl: Boolean): String = """
         line-height: 1.2;
         letter-spacing: -0.01em;
     }
+    .shiori-bookmark { margin-bottom: 24px; }
+    .shiori-bookmark h1 { margin-bottom: 0; }
+    .shiori-bookmark p { margin: 4px 0 0; font-size: 15px; color: ${colors.onSurfaceVariant.hex()}; }
     a { color: ${colors.primary.hex()}; text-decoration-thickness: 2px; }
     img, video { max-width: 100%; height: auto; border-radius: 16px; }
     figure { margin: 24px 0; }

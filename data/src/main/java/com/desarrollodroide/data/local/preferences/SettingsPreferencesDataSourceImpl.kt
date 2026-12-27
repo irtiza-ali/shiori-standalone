@@ -201,7 +201,7 @@ class SettingsPreferencesDataSourceImpl(
         return runBlocking {
             val preferences = dataStore.data.firstOrNull()
             val modeName = preferences?.get(THEME_MODE_KEY) ?: ThemeMode.AUTO.name
-            ThemeMode.valueOf(modeName)
+            ThemeMode.entries.firstOrNull { it.name == modeName } ?: ThemeMode.AUTO
         }
     }
 
@@ -259,6 +259,15 @@ class SettingsPreferencesDataSourceImpl(
                 preferences[USE_DYNAMIC_COLORS] = newValue
             }
         }
+    }
+
+    private val autoDownloadArticlesKey = booleanPreferencesKey("auto_download_articles")
+
+    override val autoDownloadArticlesFlow: Flow<Boolean> =
+        dataStore.data.map { it[autoDownloadArticlesKey] ?: true }
+
+    override suspend fun setAutoDownloadArticles(enabled: Boolean) {
+        dataStore.edit { it[autoDownloadArticlesKey] = enabled }
     }
 
     override val autoAddBookmarkFlow: Flow<Boolean> by lazy {

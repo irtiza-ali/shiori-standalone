@@ -121,7 +121,12 @@ fun dataModule(standalone: Boolean = false) = module {
         single { WebsiteMetadataQueue(workManager = get()) }
         single { OfflineArticles(database = get(), work = get()) }
         single { LibraryBackup(database = get(), preferences = get(), cacheDir = androidContext().cacheDir) }
-        single { LocalBookmarkLibrary(database = get(), errorHandler = get(), websiteQueue = get()) }
+        single {
+            LocalBookmarkLibrary(
+                database = get(), errorHandler = get(), websiteQueue = get(),
+                offlineArticles = get(), preferences = get(),
+            )
+        }
         single<TagsRepository> { get<LocalBookmarkLibrary>() }
         single<SyncWorks> { DisabledSyncWorks }
     } else {

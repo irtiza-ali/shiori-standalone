@@ -17,7 +17,7 @@ internal object ArticleExtractor {
         .removeProtocols("a", "href", "ftp", "mailto")
         .removeProtocols("img", "src", "http")
 
-    fun extract(document: Document, image: (HttpUrl) -> Pair<String, ByteArray>?): String {
+    suspend fun extract(document: Document, image: suspend (HttpUrl) -> Pair<String, ByteArray>?): String {
         val page = document.clone()
         page.select("nav, aside, footer, form, script, style, noscript, iframe, [hidden], [aria-hidden=true]").remove()
         val content = page.select("article").maxByOrNull(::readableLength)?.takeIf { readableLength(it) >= 120 }

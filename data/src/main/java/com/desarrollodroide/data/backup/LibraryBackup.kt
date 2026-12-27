@@ -200,6 +200,7 @@ class LibraryBackup(
         addProperty("compactView", preferences.compactViewFlow.first())
         addProperty("twoPane", preferences.useTwoPaneLayoutFlow.first())
         addProperty("autoAdd", preferences.autoAddBookmarkFlow.first())
+        addProperty("autoDownloadArticles", preferences.autoDownloadArticlesFlow.first())
         addProperty("hiddenTag", preferences.hideTagFlow.first()?.name)
     }
 
@@ -211,6 +212,7 @@ class LibraryBackup(
         settings?.compactView?.let { preferences.setCompactView(it) }
         settings?.twoPane?.let { preferences.setUseTwoPaneLayout(it) }
         settings?.autoAdd?.let { preferences.setAutoAddBookmark(it) }
+        settings?.autoDownloadArticles?.let { preferences.setAutoDownloadArticles(it) }
     }
 }
 
@@ -220,6 +222,7 @@ private data class BackupSettings(
     val compactView: Boolean?,
     val twoPane: Boolean?,
     val autoAdd: Boolean?,
+    val autoDownloadArticles: Boolean?,
     val hiddenTag: String?,
 ) {
     companion object {
@@ -231,6 +234,7 @@ private data class BackupSettings(
             return BackupSettings(
                 source.string("theme").takeIf(String::isNotEmpty)?.let(ThemeMode::valueOf),
                 boolean("dynamicColors"), boolean("compactView"), boolean("twoPane"), boolean("autoAdd"),
+                boolean("autoDownloadArticles"),
                 source.string("hiddenTag").takeIf(String::isNotBlank),
             )
         }

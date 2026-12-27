@@ -1,5 +1,6 @@
 package com.desarrollodroide.data.website
 
+import kotlinx.coroutines.runBlocking
 import org.jsoup.Jsoup
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
@@ -9,7 +10,7 @@ import kotlin.test.assertTrue
 
 class ArticleExtractorTest {
     @Test
-    fun `keeps article text and embeds supported images without remote dependencies`() {
+    fun `keeps article text and embeds supported images without remote dependencies`() = runBlocking {
         val paragraph = "The archive includes an interview with the local history society and excerpts from several letters about the first railway station."
         val page = Jsoup.parse(
             """
@@ -38,8 +39,9 @@ class ArticleExtractorTest {
     }
 
     @Test
-    fun `rejects pages with no substantial article`() {
+    fun `rejects pages with no substantial article`() = runBlocking {
         val page = Jsoup.parse("<main><h1>Archive menu</h1><p>Select a topic.</p></main>", "https://example.com")
         assertFailsWith<WebsiteUnavailable> { ArticleExtractor.extract(page) { null } }
+        Unit
     }
 }

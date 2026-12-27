@@ -1,10 +1,14 @@
 package com.desarrollodroide.data.website
 
+import kotlinx.coroutines.suspendCancellableCoroutine
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.Dns
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import okhttp3.ResponseBody
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
@@ -13,6 +17,8 @@ import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 internal data class WebsiteMetadata(
     val title: String?,
@@ -21,7 +27,7 @@ internal data class WebsiteMetadata(
 )
 
 internal class WebsiteMetadataClient(private val client: OkHttpClient = publicWebsiteClient()) {
-    fun fetch(url: HttpUrl): WebsiteMetadata {
+    suspend fun fetch(url: HttpUrl): WebsiteMetadata {
         val document = document(url)
         val title = document.selectFirst("meta[property=og:title]")?.attr("content").clean(512)
             ?: document.title().clean(512)
@@ -36,9 +42,9 @@ internal class WebsiteMetadataClient(private val client: OkHttpClient = publicWe
         return WebsiteMetadata(title, description, images)
     }
 
-    fun document(url: HttpUrl): Document {
+    suspend fun document(url: HttpUrl): Document {
         return client.newCall(Request.Builder().url(url).header("Accept", "text/html, application/xhtml+xml").build())
-            .execute().use { response ->
+            .readResponse { response ->
                 checkResponse(response.code)
                 val body = response.body ?: throw WebsiteUnavailable()
                 val type = body.contentType()
@@ -48,20 +54,20 @@ internal class WebsiteMetadataClient(private val client: OkHttpClient = publicWe
             }
     }
 
-    fun articleImage(url: HttpUrl): Pair<String, ByteArray>? =
+    suspend fun articleImage(url: HttpUrl): Pair<String, ByteArray>? =
         client.newCall(Request.Builder().url(url).header("Accept", "image/*").build())
-            .execute().use { response ->
-                val body = response.body ?: return null
+            .readResponse { response ->
+                val body = response.body ?: return@readResponse null
                 val type = body.contentType()?.let { "${it.type}/${it.subtype}" }
-                if (!response.isSuccessful || type !in articleImageTypes) return null
+                if (!response.isSuccessful || type !in articleImageTypes) return@readResponse null
                 requireNotNull(type) to body.readAtMost(96L * 1024)
             }
 
-    fun image(url: HttpUrl): ByteArray? {
+    suspend fun image(url: HttpUrl): ByteArray? {
         return client.newCall(Request.Builder().url(url).header("Accept", "image/*").build())
-            .execute().use { response ->
-                val body = response.body ?: return null
-                if (!response.isSuccessful || body.contentType()?.type != "image") return null
+            .readResponse { response ->
+                val body = response.body ?: return@readResponse null
+                if (!response.isSuccessful || body.contentType()?.type != "image") return@readResponse null
                 body.readAtMost(IMAGE_LIMIT)
             }
     }
@@ -79,6 +85,28 @@ internal class WebsiteMetadataClient(private val client: OkHttpClient = publicWe
 
     private fun String?.clean(limit: Int) = this?.trim()?.take(limit)?.ifBlank { null }
 }
+
+// Keep cancellation wired to the call until the body has been consumed. Receiving headers
+// alone does not mean a download has finished.
+private suspend fun <T> Call.readResponse(read: (Response) -> T): T =
+    suspendCancellableCoroutine { continuation ->
+        continuation.invokeOnCancellation { cancel() }
+        enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                continuation.resumeWithException(e)
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                val value = try {
+                    response.use(read)
+                } catch (e: Exception) {
+                    continuation.resumeWithException(e)
+                    return
+                }
+                continuation.resume(value)
+            }
+        })
+    }
 
 internal class WebsiteUnavailable : Exception()
 

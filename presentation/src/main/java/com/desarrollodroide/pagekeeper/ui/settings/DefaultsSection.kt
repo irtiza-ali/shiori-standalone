@@ -1,6 +1,13 @@
 package com.desarrollodroide.pagekeeper.ui.settings
 
 import com.desarrollodroide.pagekeeper.BuildConfig
+import com.desarrollodroide.data.local.preferences.SettingsPreferenceDataSource
+import androidx.compose.material.icons.outlined.CloudDownload
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
+import org.koin.compose.koinInject
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Book
@@ -42,6 +49,7 @@ fun DefaultsSection(
                 onCheckedChange = onCreateEbookChanged
             )
         }
+        if (BuildConfig.STANDALONE) AutoDownloadArticlesOption()
         SwitchOption(
             title = "Add bookmark automatically",
             icon = Icons.Filled.BookmarkAdd,
@@ -49,4 +57,17 @@ fun DefaultsSection(
             onCheckedChange = onAutoAddBookmarkChanged
         )
     }
+}
+
+
+@Composable
+private fun AutoDownloadArticlesOption(preferences: SettingsPreferenceDataSource = koinInject()) {
+    val enabled by preferences.autoDownloadArticlesFlow.collectAsStateWithLifecycle(initialValue = true)
+    val scope = rememberCoroutineScope()
+    SwitchOption(
+        title = "Download articles automatically",
+        icon = Icons.Outlined.CloudDownload,
+        checked = enabled,
+        onCheckedChange = { value -> scope.launch { preferences.setAutoDownloadArticles(value) } },
+    )
 }

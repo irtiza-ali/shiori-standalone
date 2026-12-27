@@ -35,6 +35,38 @@ import org.junit.Test
 
 class LibraryBackupTest {
     @Test
+    fun largeLibraryRestoresAndRemainsSearchableByTag() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val folder = File(context.cacheDir, "large-backup-test-${UUID.randomUUID()}").apply { mkdir() }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val target = Room.inMemoryDatabaseBuilder(context, BookmarksDatabase::class.java).build()
+        try {
+            val backup = LibraryBackup(target, preferences(folder, scope), folder)
+            val records = (1..1500).map { index ->
+                PortableBookmark(
+                    url = "https://example.com/bookmark/$index",
+                    title = "Bookmark $index",
+                    tags = listOf(if (index % 2 == 0) "Even" else "Odd"),
+                )
+            }
+            val output = ByteArrayOutputStream()
+            BookmarkFiles.write(output, BookmarkFileFormat.ZIP, PortableLibrary(records))
+            val prepared = backup.prepare { output.toByteArray().inputStream() }
+            assertEquals(1500, backup.restore(prepared, replace = false).added)
+            val tag = target.tagDao().getAllTags().first().single { it.name == "Even" }
+            val bookmarks = target.bookmarksDao()
+            assertEquals(750, bookmarks.countShown("", listOf(tag.id), true, false, null).first())
+            assertEquals(1, bookmarks.countShown("Bookmark 1498", listOf(tag.id), true, false, null).first())
+            assertEquals(1500, backup.restore(prepared, replace = false).merged)
+            assertEquals(1500, bookmarks.getAll().first().size)
+        } finally {
+            target.close()
+            scope.cancel()
+            folder.deleteRecursively()
+        }
+    }
+
+    @Test
     fun fullBackupMergesByUrlAndCanReplaceTheLibraryAndPortableSettings() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val folder = File(context.cacheDir, "backup-test-${UUID.randomUUID()}").apply { mkdir() }
@@ -65,6 +97,7 @@ class LibraryBackupTest {
             sourceLibrary.createTag("", "", "Unused").first()
             sourcePreferences.setHideTag(hidden)
             sourcePreferences.setCompactView(true)
+            sourcePreferences.setAutoDownloadArticles(false)
             sourcePreferences.setTheme(ThemeMode.DARK)
 
             val output = ByteArrayOutputStream()
@@ -89,6 +122,7 @@ class LibraryBackupTest {
             assertEquals(setOf("Reading", "Unused"), target.tagDao().getAllTags().first().map { it.name }.toSet())
             assertEquals(restored.tags.single().id, targetPreferences.hideTagFlow.first()?.id)
             assertTrue(targetPreferences.compactViewFlow.first())
+            assertEquals(false, targetPreferences.autoDownloadArticlesFlow.first())
             assertEquals(ThemeMode.DARK, targetPreferences.getThemeMode())
         } finally {
             source.close()

@@ -3,10 +3,14 @@ package com.desarrollodroide.data.repository
 import androidx.room.withTransaction
 import com.desarrollodroide.common.result.ErrorHandler
 import com.desarrollodroide.common.result.Result
+import android.util.Log
+import com.desarrollodroide.data.local.preferences.SettingsPreferenceDataSource
 import com.desarrollodroide.data.local.room.database.BookmarksDatabase
+import com.desarrollodroide.data.local.room.entity.BookmarkEntity
 import com.desarrollodroide.data.local.room.entity.TagEntity
 import com.desarrollodroide.data.mapper.toDomainModel
 import com.desarrollodroide.data.mapper.toEntityModel
+import com.desarrollodroide.data.website.OfflineArticles
 import com.desarrollodroide.data.website.WebsiteMetadataQueue
 import com.desarrollodroide.data.website.isWebsiteUrl
 import com.desarrollodroide.model.Bookmark
@@ -25,6 +29,8 @@ class LocalBookmarkLibrary(
     private val database: BookmarksDatabase,
     private val errorHandler: ErrorHandler,
     private val websiteQueue: WebsiteMetadataQueue? = null,
+    private val offlineArticles: OfflineArticles? = null,
+    private val preferences: SettingsPreferenceDataSource? = null,
 ) : TagsRepository {
     private val bookmarks = database.bookmarksDao()
     private val tags = database.tagDao()
@@ -44,7 +50,7 @@ class LocalBookmarkLibrary(
             bookmarks.insertPageWithTags(listOf(stored))
             stored
         }
-        saved.metadataKey?.let { websiteQueue?.enqueue(saved.id, it) }
+        queueWebsiteWork(saved)
     }
 
     suspend fun edit(bookmark: Bookmark, editedFields: Set<EditedField>? = null) {
@@ -72,9 +78,25 @@ class LocalBookmarkLibrary(
             )
             if (changedUrl) articles.deleteBookmarkHtml(bookmark.id)
             bookmarks.updateBookmarkWithTags(saved)
-            if (changedUrl) key else null
+            saved.takeIf { changedUrl }
         }
-        pending?.let { websiteQueue?.enqueue(bookmark.id, it) }
+        pending?.let { queueWebsiteWork(it) }
+    }
+
+    private suspend fun queueWebsiteWork(bookmark: BookmarkEntity) {
+        bookmark.metadataKey?.let { websiteQueue?.enqueue(bookmark.id, it) }
+        val downloader = offlineArticles ?: return
+        if (bookmark.url.toHttpUrlOrNull()?.let(::isWebsiteUrl) != true) return
+        try {
+            if (preferences?.autoDownloadArticlesFlow?.first() == true) {
+                downloader.downloadWhenSaved(bookmark.id, bookmark.url)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // The bookmark is already saved. A background scheduling error should not fail it.
+            Log.w("LocalBookmarkLibrary", "Could not queue an offline article", e)
+        }
     }
 
     suspend fun fetchWebsiteDetails(bookmarkId: Int): Flow<Boolean>? {

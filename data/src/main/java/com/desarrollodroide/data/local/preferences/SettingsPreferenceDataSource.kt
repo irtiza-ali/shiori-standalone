@@ -14,6 +14,8 @@ interface SettingsPreferenceDataSource {
     val useTwoPaneLayoutFlow: Flow<Boolean>
     val makeArchivePublicFlow: Flow<Boolean>
     val createEbookFlow: Flow<Boolean>
+    val autoDownloadArticlesFlow: Flow<Boolean>
+    suspend fun setAutoDownloadArticles(enabled: Boolean)
     val autoAddBookmarkFlow: Flow<Boolean>
     val createArchiveFlow: Flow<Boolean>
     val hideTagFlow: Flow<Tag?>

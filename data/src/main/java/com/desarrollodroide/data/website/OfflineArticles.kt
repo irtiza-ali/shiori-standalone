@@ -10,6 +10,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.await
 import androidx.work.workDataOf
 import com.desarrollodroide.data.local.room.database.BookmarksDatabase
 import com.desarrollodroide.data.local.room.entity.BookmarkHtmlEntity
@@ -58,10 +59,18 @@ class OfflineArticles(private val database: BookmarksDatabase, private val work:
         )
     }
 
-    suspend fun download(id: Int) = requests.withLock {
+    suspend fun download(id: Int) = enqueueDownload(id, newBookmarkUrl = null)
+
+    suspend fun downloadWhenSaved(id: Int, url: String) = enqueueDownload(id, newBookmarkUrl = url)
+
+    private suspend fun enqueueDownload(id: Int, newBookmarkUrl: String?) = requests.withLock {
         val key = UUID.randomUUID().toString()
         val ready = database.withTransaction {
-            val url = bookmarks.getBookmarkById(id)?.url ?: return@withTransaction false
+            val bookmark = bookmarks.getBookmarkById(id) ?: return@withTransaction false
+            val url = bookmark.url
+            if (newBookmarkUrl != null &&
+                (url != newBookmarkUrl || bookmark.hasContent || bookmark.articleRequestKey != null)
+            ) return@withTransaction false
             if (url.toHttpUrlOrNull()?.let(::isWebsiteUrl) != true) return@withTransaction false
             bookmarks.setArticleRequest(id, url, key) == 1
         }
@@ -72,7 +81,7 @@ class OfflineArticles(private val database: BookmarksDatabase, private val work:
                 .addTag(OFFLINE_ARTICLE_TAG)
                 .addTag(key)
                 .build()
-            work.enqueueUniqueWork(workName(id), ExistingWorkPolicy.REPLACE, request)
+            work.enqueueUniqueWork(workName(id), ExistingWorkPolicy.REPLACE, request).await()
         }
     }
 
