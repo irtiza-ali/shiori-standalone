@@ -103,7 +103,7 @@ fun FeedScreen(
         },
         onToggleSelection = { bookmark -> feedViewModel.toggleSelection(bookmark) },
         onBookmarkSelect = { bookmark ->
-            if (BuildConfig.STANDALONE) openUrlInBrowser(bookmark.url) else goToReadableContent(bookmark)
+            goToReadableContent(bookmark)
         },
         onRefreshFeed = {
             if (BuildConfig.STANDALONE) bookmarksPagingItems.refresh() else feedViewModel.refreshFeed()

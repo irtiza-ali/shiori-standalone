@@ -85,8 +85,9 @@ fun FullBookmarkView(
                     loadAsThumbnail = false
                 )
             }
-            if (bookmark.hasArchive) {
+            if (bookmark.hasArchive || (BuildConfig.STANDALONE && bookmark.hasContent)) {
                 ArchivedBadge(
+                    label = if (BuildConfig.STANDALONE) "Offline copy" else "Archived",
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(12.dp)
@@ -151,7 +152,7 @@ fun FullBookmarkView(
 
 /** "Archived", over the cover, when the server keeps an offline copy of the page. */
 @Composable
-private fun ArchivedBadge(modifier: Modifier = Modifier) {
+private fun ArchivedBadge(label: String, modifier: Modifier = Modifier) {
     Surface(
         modifier = modifier,
         shape = CircleShape,
@@ -168,7 +169,7 @@ private fun ArchivedBadge(modifier: Modifier = Modifier) {
                 contentDescription = null,
                 modifier = Modifier.size(14.dp),
             )
-            Text(text = "Archived", style = MaterialTheme.typography.labelMedium)
+            Text(text = label, style = MaterialTheme.typography.labelMedium)
         }
     }
 }

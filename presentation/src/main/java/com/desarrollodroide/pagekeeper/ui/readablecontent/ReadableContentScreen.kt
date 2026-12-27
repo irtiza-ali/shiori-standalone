@@ -4,6 +4,7 @@ import android.content.Intent
 import android.content.ActivityNotFoundException
 import android.widget.Toast
 import android.os.Build
+import android.view.View
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -29,6 +30,10 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -49,11 +54,13 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
@@ -61,6 +68,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.desarrollodroide.data.website.ArticleDownloadState
+import com.desarrollodroide.data.website.OfflineArticleState
+import com.desarrollodroide.pagekeeper.BuildConfig
 import com.desarrollodroide.pagekeeper.extensions.shareText
 import com.desarrollodroide.pagekeeper.ui.components.InfiniteProgressDialog
 
@@ -91,14 +101,17 @@ fun ReadableContentScreen(
 ) {
     BackHandler { onBack() }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(bookmarkId, bookmarkUrl) {
         readableContentViewModel.load(bookmarkId = bookmarkId, bookmarkUrl = bookmarkUrl)
     }
 
     val context = LocalContext.current
     val readableContentState by readableContentViewModel.readableContentState.collectAsState()
+    val offlineArticle by readableContentViewModel.offlineArticle.collectAsState()
     val listState = rememberLazyListState()
-    val progress by remember { derivedStateOf { readingProgress(listState) } }
+    val progress by remember {
+        derivedStateOf { readingProgress(listState, if (BuildConfig.STANDALONE) 2 else 1) }
+    }
     // Not persisted: a size for this reading, not a preference to manage in Settings.
     var textSizeStep by rememberSaveable { mutableIntStateOf(DefaultTextSizeStep) }
 
@@ -138,7 +151,22 @@ fun ReadableContentScreen(
                             onClose = if (embeddedInPane) onBack else null,
                         )
                     }
-                    item {
+                    if (BuildConfig.STANDALONE) {
+                        item {
+                            offlineArticle?.let { article ->
+                                OfflineArticleControls(
+                                    article = article,
+                                    onDownload = { readableContentViewModel.downloadArticle(bookmarkId) },
+                                    onRemove = { readableContentViewModel.removeArticle(bookmarkId) },
+                                )
+                            }
+                        }
+                        offlineArticle?.html?.let { html ->
+                            item {
+                                ArticleWebView(html, isRtl, TextZoomSteps[textSizeStep])
+                            }
+                        }
+                    } else item {
                         readableContentState.error?.let { error ->
                             ErrorView(errorMessage = error)
                         } ?: readableContentState.data?.let { readableMessage ->
@@ -163,6 +191,48 @@ fun ReadableContentScreen(
             )
         }
     }
+}
+
+@Composable
+private fun OfflineArticleControls(
+    article: OfflineArticleState,
+    onDownload: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    var confirming by rememberSaveable { mutableStateOf(false) }
+    val queued = article.download == ArticleDownloadState.QUEUED
+    val downloading = article.download == ArticleDownloadState.DOWNLOADING
+    val failed = article.download == ArticleDownloadState.FAILED
+    val saved = article.html != null
+    Column(modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp)) {
+        Text(
+            text = when {
+                queued -> "Waiting for internet to download this article."
+                downloading -> "Downloading article…"
+                failed && saved -> "Could not refresh the article. The saved copy is still available."
+                failed -> "Could not download a readable article. You can try again or open the original."
+                saved -> "Available offline"
+                !article.canDownload -> "Offline downloads are available for public HTTPS pages."
+                else -> "Download a copy to read this article offline."
+            },
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Row {
+            if (article.canDownload && !queued && !downloading) Button(onClick = onDownload) {
+                Text(if (failed) "Retry download" else if (saved) "Refresh copy" else "Download article")
+            }
+            if (saved) TextButton(onClick = { confirming = true }) { Text("Remove copy") }
+        }
+    }
+    if (confirming) AlertDialog(
+        onDismissRequest = { confirming = false },
+        title = { Text("Remove the offline copy?") },
+        text = { Text("The bookmark will stay in your library.") },
+        confirmButton = {
+            TextButton(onClick = { confirming = false; onRemove() }) { Text("Remove") }
+        },
+        dismissButton = { TextButton(onClick = { confirming = false }) { Text("Cancel") } },
+    )
 }
 
 /** Back, in a tonal circle, and how far through the article the reader is. */
@@ -272,15 +342,19 @@ private fun ArticleWebView(html: String, isRtl: Boolean, textZoom: Int) {
         }
     }
     AndroidView(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().clipToBounds(),
         factory = { context ->
             WebView(context).apply {
+                if (BuildConfig.STANDALONE && Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q) {
+                    setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+                }
                 webViewClient = object : WebViewClient() {
                     override fun shouldOverrideUrlLoading(
                         view: WebView?,
                         request: WebResourceRequest?
                     ): Boolean {
                         request?.url?.let { url ->
+                            if (BuildConfig.STANDALONE && url.scheme !in listOf("https", "http")) return true
                             // From develop (ca02e1b): a link with no app to open it used to crash.
                             try {
                                 context.startActivity(Intent(Intent.ACTION_VIEW, url))
@@ -298,6 +372,7 @@ private fun ArticleWebView(html: String, isRtl: Boolean, textZoom: Int) {
                 settings.javaScriptEnabled = false
                 settings.allowFileAccess = false
                 settings.allowContentAccess = false
+                settings.blockNetworkLoads = BuildConfig.STANDALONE
             }
         },
         update = { webView ->
@@ -316,13 +391,13 @@ private fun ArticleWebView(html: String, isRtl: Boolean, textZoom: Int) {
 /**
  * How far through the article the list is, from 0 to 1.
  *
- * The article is one item, the second, so it is measured by how much of it has scrolled past the
- * top of the viewport against how much of it can.
+ * The article is one list item, measured by how much of it has scrolled past the top of
+ * the viewport against how much of it can.
  */
-private fun readingProgress(state: LazyListState): Float {
+private fun readingProgress(state: LazyListState, articleIndex: Int): Float {
     val info = state.layoutInfo
-    val article = info.visibleItemsInfo.firstOrNull { it.index == 1 }
-        ?: return if (state.firstVisibleItemIndex > 1) 1f else 0f
+    val article = info.visibleItemsInfo.firstOrNull { it.index == articleIndex }
+        ?: return if (state.firstVisibleItemIndex > articleIndex) 1f else 0f
     val viewport = info.viewportEndOffset - info.viewportStartOffset
     val scrollable = (article.size - viewport).coerceAtLeast(1)
     val scrolled = (-article.offset).coerceIn(0, scrollable)

@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.work.WorkManager
+import com.desarrollodroide.data.website.OfflineArticles
 import com.desarrollodroide.data.website.WebsiteMetadataQueue
 import com.desarrollodroide.common.result.ErrorHandler
 import com.desarrollodroide.data.helpers.CrashHandler
@@ -117,6 +118,7 @@ fun dataModule(standalone: Boolean = false) = module {
     single { WorkManager.getInstance(get<Context>()) }
     if (standalone) {
         single { WebsiteMetadataQueue(workManager = get()) }
+        single { OfflineArticles(database = get(), work = get()) }
         single { LocalBookmarkLibrary(database = get(), errorHandler = get(), websiteQueue = get()) }
         single<TagsRepository> { get<LocalBookmarkLibrary>() }
         single<SyncWorks> { DisabledSyncWorks }

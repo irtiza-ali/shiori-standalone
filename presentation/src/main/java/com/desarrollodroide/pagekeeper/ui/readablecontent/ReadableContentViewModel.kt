@@ -10,6 +10,8 @@ import com.desarrollodroide.data.local.room.dao.BookmarkHtmlDao
 import com.desarrollodroide.data.local.room.entity.BookmarkHtmlEntity
 import com.desarrollodroide.domain.usecase.GetBookmarkReadableContentUseCase
 import com.desarrollodroide.model.ReadableMessage
+import com.desarrollodroide.data.website.OfflineArticles
+import com.desarrollodroide.data.website.OfflineArticleState
 import com.desarrollodroide.pagekeeper.ui.components.UiState
 import com.desarrollodroide.pagekeeper.ui.components.error
 import com.desarrollodroide.pagekeeper.ui.components.isLoading
@@ -23,7 +25,8 @@ import kotlinx.coroutines.launch
 class ReadableContentViewModel(
     private val settingsPreferenceDataSource: SettingsPreferenceDataSource,
     private val getBookmarkReadableContentUseCase: GetBookmarkReadableContentUseCase,
-    private val bookmarkHtmlDao: BookmarkHtmlDao
+    private val bookmarkHtmlDao: BookmarkHtmlDao,
+    private val offlineArticles: OfflineArticles? = null,
 ) : ViewModel() {
 
     private val _readableContentState = MutableStateFlow(UiState<ReadableMessage>(idle = true))
@@ -32,6 +35,17 @@ class ReadableContentViewModel(
     val themeMode = MutableStateFlow<ThemeMode>(ThemeMode.AUTO)
 
     private var loading: Job? = null
+
+    private val _offlineArticle = MutableStateFlow<OfflineArticleState?>(null)
+    val offlineArticle = _offlineArticle.asStateFlow()
+
+    fun downloadArticle(id: Int) {
+        viewModelScope.launch { offlineArticles?.download(id) }
+    }
+
+    fun removeArticle(id: Int) {
+        viewModelScope.launch { offlineArticles?.remove(id) }
+    }
 
     /**
      * Reads the preferences and then asks for the article, in that order, in one coroutine.
@@ -60,8 +74,13 @@ class ReadableContentViewModel(
         bookmarkUrl: String,
     ) {
         loading?.cancel()
-        _readableContentState.isLoading(true)
+        _readableContentState.isLoading(offlineArticles == null)
+        _offlineArticle.value = null
         loading = viewModelScope.launch {
+            if (offlineArticles != null) {
+                offlineArticles.observe(bookmarkId).collect { _offlineArticle.value = it }
+                return@launch
+            }
             val serverUrl = settingsPreferenceDataSource.getUrl()
             val token = settingsPreferenceDataSource.getToken()
             themeMode.value = settingsPreferenceDataSource.getThemeMode()

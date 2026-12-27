@@ -4,6 +4,7 @@ import androidx.room.Room
 import androidx.test.platform.app.InstrumentationRegistry
 import com.desarrollodroide.data.local.room.database.BookmarksDatabase
 import com.desarrollodroide.data.mapper.toDomainModel
+import com.desarrollodroide.data.website.storeArticle
 import com.desarrollodroide.model.Bookmark
 import com.desarrollodroide.model.Tag
 import kotlinx.coroutines.async
@@ -12,10 +13,57 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LocalBookmarkLibraryTest {
+    @Test
+    fun savedArticleSurvivesReopeningAndIsInvalidatedWhenTheUrlChanges() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val file = java.io.File.createTempFile("offline-article-", ".db", context.cacheDir)
+        val libraryUrl = "https://example.com/article"
+        val article = "<p>A locally saved article.</p>"
+        val id = try {
+            val db = Room.databaseBuilder(context, BookmarksDatabase::class.java, file.absolutePath).build()
+            try {
+                LocalBookmarkLibrary(db, ErrorHandlerImpl()).add(
+                    Bookmark.mock().copy(url = libraryUrl, hasContent = false, tags = emptyList()),
+                )
+                val row = db.bookmarksDao().getAll().first().single()
+                db.bookmarksDao().setArticleRequest(row.id, row.url, "first")
+                storeArticle(db, row.id, "first", libraryUrl, article)
+                row.id
+            } finally {
+                db.close()
+            }
+        } catch (e: Exception) {
+            android.database.sqlite.SQLiteDatabase.deleteDatabase(file)
+            throw e
+        }
+        val reopened = Room.databaseBuilder(context, BookmarksDatabase::class.java, file.absolutePath).build()
+        try {
+            val bookmarks = reopened.bookmarksDao()
+            val html = reopened.bookmarkHtmlDao()
+            val row = checkNotNull(bookmarks.getBookmarkById(id))
+            assertTrue(row.hasContent)
+            assertEquals(article, html.getBookmarkHtml(id)?.readableContentHtml)
+            val library = LocalBookmarkLibrary(reopened, ErrorHandlerImpl())
+            library.edit(row.toDomainModel().copy(url = "https://example.com/other"))
+            storeArticle(reopened, id, "first", libraryUrl, article)
+            assertNull(html.getBookmarkHtml(id))
+            val current = checkNotNull(bookmarks.getBookmarkById(id))
+            assertEquals(false, current.hasContent)
+            bookmarks.setArticleRequest(id, current.url, "second")
+            storeArticle(reopened, id, "second", current.url, article)
+            library.delete(id)
+            assertNull(html.getBookmarkHtml(id))
+        } finally {
+            reopened.close()
+            android.database.sqlite.SQLiteDatabase.deleteDatabase(file)
+        }
+    }
+
     @Test
     fun metadataFillsOnlyMissingFieldsAndCannotWriteAfterTheRequestChanges() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext

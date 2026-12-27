@@ -1,6 +1,7 @@
 package com.desarrollodroide.data.local.room.dao
 
 import androidx.room.Dao
+import kotlinx.coroutines.flow.Flow
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
@@ -14,6 +15,15 @@ interface BookmarkHtmlDao {
 
     @Query("SELECT * FROM bookmark_html WHERE id = :bookmarkId")
     suspend fun getBookmarkHtml(bookmarkId: Int): BookmarkHtmlEntity?
+
+    @Query("SELECT * FROM bookmark_html WHERE id = :bookmarkId")
+    fun observeBookmarkHtml(bookmarkId: Int): Flow<BookmarkHtmlEntity?>
+
+    @Query("SELECT COALESCE(SUM(length(CAST(readableContentHtml AS BLOB))), 0) FROM bookmark_html")
+    fun observeArticleBytes(): Flow<Long>
+
+    @Query("DELETE FROM bookmark_html WHERE id = :bookmarkId")
+    suspend fun deleteBookmarkHtml(bookmarkId: Int)
 
     /**
      * Cached article text is per account. Bookmark ids restart per server, so leaving these behind

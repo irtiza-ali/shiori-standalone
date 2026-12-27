@@ -7,6 +7,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.ResponseBody
 import org.jsoup.Jsoup
+import org.jsoup.nodes.Document
 import java.io.IOException
 import java.net.Inet6Address
 import java.net.InetAddress
@@ -21,27 +22,40 @@ internal data class WebsiteMetadata(
 
 internal class WebsiteMetadataClient(private val client: OkHttpClient = publicWebsiteClient()) {
     fun fetch(url: HttpUrl): WebsiteMetadata {
-        client.newCall(Request.Builder().url(url).header("Accept", "text/html, application/xhtml+xml").build())
+        val document = document(url)
+        val title = document.selectFirst("meta[property=og:title]")?.attr("content").clean(512)
+            ?: document.title().clean(512)
+        val description = document.selectFirst("meta[name=description]")?.attr("content").clean(4096)
+            ?: document.selectFirst("meta[property=og:description]")?.attr("content").clean(4096)
+        val images = buildList {
+            document.selectFirst("meta[property=og:image]")?.absUrl("content")?.let(::add)
+            document.selectFirst("meta[name=twitter:image], meta[property=twitter:image]")?.absUrl("content")?.let(::add)
+            document.selectFirst("link[rel~=icon]")?.absUrl("href")?.let(::add)
+            document.location().toHttpUrlOrNull()?.resolve("/favicon.ico")?.toString()?.let(::add)
+        }.mapNotNull { it.toHttpUrlOrNull()?.takeIf(::isWebsiteUrl) }.distinct()
+        return WebsiteMetadata(title, description, images)
+    }
+
+    fun document(url: HttpUrl): Document {
+        return client.newCall(Request.Builder().url(url).header("Accept", "text/html, application/xhtml+xml").build())
             .execute().use { response ->
                 checkResponse(response.code)
                 val body = response.body ?: throw WebsiteUnavailable()
                 val type = body.contentType()
                 if (type?.subtype !in listOf(null, "html", "xhtml+xml")) throw WebsiteUnavailable()
                 val bytes = body.readAtMost(HTML_LIMIT)
-                val document = Jsoup.parse(bytes.inputStream(), type?.charset()?.name(), response.request.url.toString())
-                val title = document.selectFirst("meta[property=og:title]")?.attr("content").clean(512)
-                    ?: document.title().clean(512)
-                val description = document.selectFirst("meta[name=description]")?.attr("content").clean(4096)
-                    ?: document.selectFirst("meta[property=og:description]")?.attr("content").clean(4096)
-                val images = buildList {
-                    document.selectFirst("meta[property=og:image]")?.absUrl("content")?.let(::add)
-                    document.selectFirst("meta[name=twitter:image], meta[property=twitter:image]")?.absUrl("content")?.let(::add)
-                    document.selectFirst("link[rel~=icon]")?.absUrl("href")?.let(::add)
-                    response.request.url.resolve("/favicon.ico")?.toString()?.let(::add)
-                }.mapNotNull { it.toHttpUrlOrNull()?.takeIf(::isWebsiteUrl) }.distinct()
-                return WebsiteMetadata(title, description, images)
+                Jsoup.parse(bytes.inputStream(), type?.charset()?.name(), response.request.url.toString())
             }
     }
+
+    fun articleImage(url: HttpUrl): Pair<String, ByteArray>? =
+        client.newCall(Request.Builder().url(url).header("Accept", "image/*").build())
+            .execute().use { response ->
+                val body = response.body ?: return null
+                val type = body.contentType()?.let { "${it.type}/${it.subtype}" }
+                if (!response.isSuccessful || type !in articleImageTypes) return null
+                requireNotNull(type) to body.readAtMost(96L * 1024)
+            }
 
     fun image(url: HttpUrl): ByteArray? {
         return client.newCall(Request.Builder().url(url).header("Accept", "image/*").build())
@@ -99,6 +113,8 @@ private fun isPublicAddress(address: InetAddress): Boolean {
     else first != 0 && first < 224 && !(first == 100 && second in 64..127) &&
         !(first == 198 && second in 18..19)
 }
+
+private val articleImageTypes = setOf("image/png", "image/jpeg", "image/gif", "image/webp")
 
 private const val HTML_LIMIT = 1024L * 1024
 private const val IMAGE_LIMIT = 512L * 1024

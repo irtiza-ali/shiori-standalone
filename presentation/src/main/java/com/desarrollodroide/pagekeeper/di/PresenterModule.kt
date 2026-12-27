@@ -87,6 +87,7 @@ fun presenterModule() = module {
             getBookmarkReadableContentUseCase = get(),
             settingsPreferenceDataSource = get(),
             bookmarkHtmlDao = get(),
+            offlineArticles = if (BuildConfig.STANDALONE) get() else null,
         )
     }
 

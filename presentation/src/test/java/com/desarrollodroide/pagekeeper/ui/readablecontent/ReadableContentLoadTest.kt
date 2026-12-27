@@ -5,6 +5,9 @@ import com.desarrollodroide.data.helpers.ThemeMode
 import com.desarrollodroide.data.local.preferences.SettingsPreferenceDataSource
 import com.desarrollodroide.data.local.room.dao.BookmarkHtmlDao
 import com.desarrollodroide.data.local.room.entity.BookmarkHtmlEntity
+import com.desarrollodroide.data.website.ArticleDownloadState
+import com.desarrollodroide.data.website.OfflineArticles
+import com.desarrollodroide.data.website.OfflineArticleState
 import com.desarrollodroide.domain.usecase.GetBookmarkReadableContentUseCase
 import com.desarrollodroide.model.ReadableContent
 import com.desarrollodroide.model.ReadableMessage
@@ -12,6 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -20,6 +24,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
@@ -30,6 +35,7 @@ import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.stub
+import org.mockito.kotlin.verifyNoInteractions
 import java.io.IOException
 
 /** Which article the reader ends up showing, and what it keeps for reading offline. */
@@ -83,6 +89,22 @@ class ReadableContentLoadTest {
 
     @AfterEach
     fun tearDown() = Dispatchers.resetMain()
+
+    @Test
+    fun `standalone opens a saved article without waiting for a server`() = runTest(dispatcher) {
+        val saved = OfflineArticleState("<p>Stored article</p>", ArticleDownloadState.NONE, true)
+        val offline = mock<OfflineArticles>().stub {
+            on { observe(1) } doReturn flowOf(saved)
+        }
+        val vm = ReadableContentViewModel(preferences, useCase, htmlDao, offline)
+
+        vm.load(bookmarkId = 1, bookmarkUrl = "https://example.com/article")
+        advanceUntilIdle()
+
+        assertFalse(vm.readableContentState.value.isLoading)
+        assertEquals(saved, vm.offlineArticle.value)
+        verifyNoInteractions(useCase)
+    }
 
     /**
      * Beside the list, on a tablet, one view model serves every bookmark. Picking a second one

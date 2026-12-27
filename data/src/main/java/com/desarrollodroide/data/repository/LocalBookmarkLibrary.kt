@@ -28,6 +28,7 @@ class LocalBookmarkLibrary(
 ) : TagsRepository {
     private val bookmarks = database.bookmarksDao()
     private val tags = database.tagDao()
+    private val articles = database.bookmarkHtmlDao()
 
     suspend fun add(bookmark: Bookmark) {
         val saved = database.withTransaction {
@@ -64,7 +65,12 @@ class LocalBookmarkLibrary(
                 modified = serverTimestampNow(),
                 tags = resolveTags(bookmark.tags.map { it.name }),
                 imageURL = if (changedUrl) "" else current.imageURL,
-            ).toEntityModel().copy(metadataKey = key)
+                hasContent = !changedUrl && current.hasContent,
+            ).toEntityModel().copy(
+                metadataKey = key,
+                articleRequestKey = if (changedUrl) null else current.articleRequestKey,
+            )
+            if (changedUrl) articles.deleteBookmarkHtml(bookmark.id)
             bookmarks.updateBookmarkWithTags(saved)
             if (changedUrl) key else null
         }
@@ -94,6 +100,7 @@ class LocalBookmarkLibrary(
 
     suspend fun delete(bookmarkId: Int) {
         database.withTransaction {
+            articles.deleteBookmarkHtml(bookmarkId)
             bookmarks.deleteBookmarkTagCrossRefs(bookmarkId)
             bookmarks.deleteBookmarkById(bookmarkId)
         }

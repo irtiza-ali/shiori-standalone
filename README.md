@@ -173,3 +173,9 @@ pages and cache a thumbnail or favicon. It saves the link immediately and queues
 the fetch until Android reports a network connection. Use **Fetch website
 details** on a bookmark to try again. Normalized URLs are checked for duplicates
 while ignoring the fragment; links that cannot be fetched can still be saved.
+
+Open a bookmark and choose **Download article** to save a readable copy from
+a public HTTPS page. Downloads can wait for connectivity, and a saved copy
+opens offline with any small images that were downloaded with it. You can
+refresh or remove an individual copy from the reader, or clear all offline
+articles in **Settings → Data**.

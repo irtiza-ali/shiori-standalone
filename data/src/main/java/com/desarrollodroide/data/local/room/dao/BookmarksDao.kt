@@ -33,6 +33,21 @@ interface BookmarksDao {
   """)
   suspend fun containsUrl(url: String, exceptId: Int): Boolean
 
+  @Query("SELECT * FROM bookmarks WHERE id = :id")
+  fun observeBookmark(id: Int): Flow<BookmarkEntity?>
+
+  @Query("UPDATE bookmarks SET articleRequestKey = :key WHERE id = :id AND url = :url")
+  suspend fun setArticleRequest(id: Int, url: String, key: String): Int
+
+  @Query("UPDATE bookmarks SET has_content = 1 WHERE id = :id AND articleRequestKey = :key")
+  suspend fun markArticleSaved(id: Int, key: String): Int
+
+  @Query("UPDATE bookmarks SET has_content = 0, articleRequestKey = NULL WHERE id = :id")
+  suspend fun clearArticle(id: Int)
+
+  @Query("UPDATE bookmarks SET has_content = 0, articleRequestKey = NULL WHERE has_content = 1 OR articleRequestKey IS NOT NULL")
+  suspend fun clearArticles()
+
   @Query("UPDATE bookmarks SET metadataKey = :key WHERE id = :id AND url = :url")
   suspend fun setMetadataKey(id: Int, url: String, key: String): Int
 

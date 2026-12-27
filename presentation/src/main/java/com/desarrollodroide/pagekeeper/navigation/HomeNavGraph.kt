@@ -153,7 +153,7 @@ fun HomeNavGraph(
                 feedViewModel.loadBookmarkById(bookmarkId)
             }
 
-            bookmark?.let {
+            bookmark?.takeIf { it.id == bookmarkId }?.let {
                 ReadableContentScreen(
                     readableContentViewModel = koinViewModel(),
                     bookmarkId = bookmarkId,
