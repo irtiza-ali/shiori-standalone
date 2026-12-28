@@ -1,0 +1,42 @@
+name: Standalone performance profile
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  profile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Fetch and verify the release candidate
+        run: |
+          base=https://raw.githubusercontent.com/irtiza-ali/shiori-standalone/6bbb15e90594bc2cbc110fb8b62c7b8e1505cc21
+          apk=Shiori-Standalone-1.54.01-standalone.23-rc
+          curl --fail --silent --show-error --location "$base/$apk.apk" --output "$apk.apk"
+          curl --fail --silent --show-error --location "$base/$apk.sha256" --output "$apk.sha256"
+          sha256sum --check "$apk.sha256"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 29
+          target: google_apis
+          arch: x86_64
+          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim
+          disable-animations: true
+          script: python3 -u scripts/profile-standalone.py Shiori-Standalone-1.54.01-standalone.23-rc.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: standalone-reader-frames
+          path: reader-framestats.txt
