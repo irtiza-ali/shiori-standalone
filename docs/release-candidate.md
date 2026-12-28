@@ -24,15 +24,33 @@ Run the JVM regressions and host SQLite checks from the repository root.
 python3 data/src/test/python/test_standalone_integrity.py -v
 ```
 
-The [standalone validation workflow](https://github.com/irtiza-ali/shiori-standalone/actions/workflows/standalone-validation.yml)
-targets Android 8 (API 26), Android 9 (API 28), Android 10 (API 29), and
-Android 15 (API 35). Its device suite
-exercises Room migrations, local bookmark operations, offline article
-scheduling, and backup round trips with 100, 1,000, and 5,000 bookmarks.
-Download the XML artifacts from the workflow run for individual results.
+The [compatibility run](https://github.com/irtiza-ali/shiori-standalone/actions/runs/52360894325)
+passed all nine device tests on each of Android 8.0 (API 26), Android 9
+(API 28), Android 10 (API 29), and Android 15 (API 35). The suite exercises
+Room migrations, local bookmark operations, offline article scheduling, and
+ZIP restore, merge, export, and tag-filtered search with 100, 1,000, and
+5,000 bookmarks. The workflow run includes the XML reports.
 
-For reading and performance checks, use a test profile and a saved long
-article. Record at least three cold launches per library size, process PSS
-before and after reading, and frame timing during a sustained scroll.
-Record the Android version, device or emulator, display settings, article
-length, and build version so the measurements can be compared.
+## Performance and offline reading
+
+The [performance run](https://github.com/irtiza-ali/shiori-standalone/actions/runs/52361758679)
+installed the checksum-verified APK on a hosted Android 10 x86_64 emulator
+in airplane mode. It measured three process-cold launches per library size
+using `am start -W` and sampled process proportional set size (PSS) in the
+library after the third launch.
+
+| Bookmarks | Cold launches (ms) | Library PSS (MiB) |
+| ---: | --- | ---: |
+| 100 | 1,482 / 1,475 / 1,465 | 37.5 |
+| 1,000 | 1,137 / 1,496 / 1,124 | 41.4 |
+| 5,000 | 1,027 / 1,004 / 994 | 41.8 |
+
+With 5,000 bookmarks, the native reader opened a saved, 189-section article
+and stayed open through 24 consecutive swipes. Android reported 1,195
+rendered frames, zero janky frames, and a 7 ms 95th-percentile frame time.
+Reader PSS was 54.9 MiB before and after scrolling when rounded to one
+decimal place (56,194 and 56,257 KiB respectively).
+
+These are emulator measurements from one run. The local software emulator
+timed out during profiling. Physical-device performance, including the
+Galaxy J8, remains unmeasured for this candidate.
