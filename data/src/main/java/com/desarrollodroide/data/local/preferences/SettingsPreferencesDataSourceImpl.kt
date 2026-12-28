@@ -261,6 +261,17 @@ class SettingsPreferencesDataSourceImpl(
         }
     }
 
+    private val readerFontSizeKey = stringPreferencesKey("reader_font_size")
+
+    override val readerFontSizeFlow: Flow<ReaderFontSize> = dataStore.data.map { preferences ->
+        ReaderFontSize.fromStoredName(preferences[readerFontSizeKey])
+            ?: ReaderFontSize.STANDARD
+    }
+
+    override suspend fun setReaderFontSize(size: ReaderFontSize) {
+        dataStore.edit { it[readerFontSizeKey] = size.name }
+    }
+
     private val autoDownloadArticlesKey = booleanPreferencesKey("auto_download_articles")
 
     override val autoDownloadArticlesFlow: Flow<Boolean> =

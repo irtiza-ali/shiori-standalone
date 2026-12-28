@@ -23,6 +23,10 @@ import com.desarrollodroide.pagekeeper.ui.settings.logcat.NetworkLogScreen
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.*
+import com.desarrollodroide.model.Bookmark
+import com.desarrollodroide.pagekeeper.BuildConfig
+import com.desarrollodroide.pagekeeper.ui.bookmarkeditor.BookmarkEditorScreen
+import com.desarrollodroide.pagekeeper.ui.bookmarkeditor.BookmarkEditorType
 
 /**
  * Everything reachable once you are logged in.
@@ -56,7 +60,13 @@ fun HomeNavGraph(
                 feedViewModel = feedViewModel,
                 goToLogin = goToLogin,
                 openUrlInBrowser = openUrlInBrowser,
-                onAddManuallyClick = onAddManuallyClick,
+                onAddManuallyClick = if (BuildConfig.STANDALONE) {
+                    {
+                        navController.navigate(NavItem.AddBookmarkNavItem.route) {
+                            launchSingleTop = true
+                        }
+                    }
+                } else onAddManuallyClick,
                 shareEpubFile = shareEpubFile,
                 onNavigateToSettings = { navController.navigate(NavItem.SettingsNavItem.route) },
                 onNavigateToTags = { navController.navigate(NavItem.TagsNavItem.route) },
@@ -68,6 +78,19 @@ fun HomeNavGraph(
                 onOpenArchive = { bookmarkId ->
                     navController.navigate(NavItem.ArchiveNavItem.createRoute(bookmarkId = bookmarkId))
                 },
+            )
+        }
+        if (BuildConfig.STANDALONE) composable(NavItem.AddBookmarkNavItem.route) {
+            BookmarkEditorScreen(
+                pageTitle = "Add a link",
+                bookmarkEditorType = BookmarkEditorType.ADD_MANUALLY,
+                bookmark = remember {
+                    Bookmark(
+                        url = "", title = "", tags = emptyList(), public = 0,
+                        createArchive = false, createEbook = false,
+                    )
+                },
+                onBack = { navController.navigateUp() },
             )
         }
         composable(NavItem.SettingsNavItem.route) {
@@ -124,7 +147,7 @@ fun HomeNavGraph(
                 }
             )
         }
-        composable(NavItem.NetworkLoggerNavItem.route) {
+        if (!BuildConfig.STANDALONE) composable(NavItem.NetworkLoggerNavItem.route) {
             NetworkLogScreen(
                 onBack = {
                     navController.navigateUp()
@@ -165,14 +188,14 @@ fun HomeNavGraph(
                     bookmarkDate = it.modified,
                     bookmarkTitle = it.title,
                     isRtl = it.title.isRTLText() || it.excerpt.isRTLText(),
-                    hasArchive = it.hasArchive,
+                    hasArchive = !BuildConfig.STANDALONE && it.hasArchive,
                     onOpenArchive = {
                         navController.navigate(NavItem.ArchiveNavItem.createRoute(bookmarkId = bookmarkId))
                     },
                 )
             }
         }
-        composable(
+        if (!BuildConfig.STANDALONE) composable(
             route = NavItem.ArchiveNavItem.route,
             arguments = listOf(navArgument("bookmarkId") { type = NavType.IntType }),
         ) { backStackEntry ->

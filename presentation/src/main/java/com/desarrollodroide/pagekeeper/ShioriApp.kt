@@ -5,6 +5,8 @@ import com.desarrollodroide.pagekeeper.di.presenterModule
 import com.desarrollodroide.pagekeeper.di.appModule
 import com.desarrollodroide.data.di.dataModule
 import com.desarrollodroide.data.di.databaseModule
+import com.desarrollodroide.data.di.serverDataModule
+import com.desarrollodroide.data.di.standaloneDataModule
 import com.desarrollodroide.data.helpers.CrashHandler
 import com.desarrollodroide.network.di.networkingModule
 import org.koin.android.ext.android.inject
@@ -17,13 +19,18 @@ class ShioriApplication : Application() {
         startKoin {
             androidContext(this@ShioriApplication)
             modules(
-                listOf(
-                    networkingModule(),
-                    appModule(),
-                    presenterModule(),
-                    dataModule(standalone = BuildConfig.STANDALONE),
-                    databaseModule()
-                )
+                buildList {
+                    if (BuildConfig.STANDALONE) {
+                        add(standaloneDataModule())
+                    } else {
+                        add(networkingModule())
+                        add(serverDataModule())
+                    }
+                    add(appModule())
+                    add(presenterModule())
+                    add(dataModule())
+                    add(databaseModule())
+                }
             )
         }
         val crashHandler: CrashHandler by inject()

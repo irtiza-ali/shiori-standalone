@@ -1,5 +1,8 @@
 package com.desarrollodroide.data.website
 
+import com.google.gson.JsonElement
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
@@ -26,9 +29,10 @@ internal data class WebsiteMetadata(
     val images: List<HttpUrl>,
 )
 
-internal class WebsiteMetadataClient(private val client: OkHttpClient = publicWebsiteClient()) {
-    suspend fun fetch(url: HttpUrl): WebsiteMetadata {
-        val document = document(url)
+internal class WebsiteMetadataClient(private val client: OkHttpClient = sharedWebsiteClient) {
+    suspend fun fetch(url: HttpUrl): WebsiteMetadata = metadata(document(url))
+
+    fun metadata(document: Document): WebsiteMetadata {
         val title = document.selectFirst("meta[property=og:title]")?.attr("content").clean(512)
             ?: document.title().clean(512)
         val description = document.selectFirst("meta[name=description]")?.attr("content").clean(4096)
@@ -46,25 +50,110 @@ internal class WebsiteMetadataClient(private val client: OkHttpClient = publicWe
         return client.newCall(Request.Builder().url(url).header("Accept", "text/html, application/xhtml+xml").build())
             .readResponse { response ->
                 checkResponse(response.code)
+                if (response.code == 206 || response.header("Content-Range") != null) {
+                    throw IOException("Website returned a partial page")
+                }
                 val body = response.body ?: throw WebsiteUnavailable()
                 val type = body.contentType()
                 if (type?.subtype !in listOf(null, "html", "xhtml+xml")) throw WebsiteUnavailable()
                 val bytes = body.readAtMost(HTML_LIMIT)
+                if (bytes.isEmpty()) throw WebsiteUnavailable()
                 Jsoup.parse(bytes.inputStream(), type?.charset()?.name(), response.request.url.toString())
             }
     }
 
-    suspend fun articleImage(url: HttpUrl): Pair<String, ByteArray>? =
-        client.newCall(Request.Builder().url(url).header("Accept", "image/*").build())
-            .readResponse { response ->
-                val body = response.body ?: return@readResponse null
-                val type = body.contentType()?.let { "${it.type}/${it.subtype}" }
-                if (!response.isSuccessful || type !in articleImageTypes) return@readResponse null
-                requireNotNull(type) to body.readAtMost(96L * 1024)
+    suspend fun articlePage(url: HttpUrl): Document {
+        val slug = url.pathSegments.filter(String::isNotBlank).singleOrNull()
+        if (url.host == "daily.jstor.org" && url.port == 443 && slug != null && JSTOR_ARTICLE_SLUG.matches(slug)) {
+            // The public WordPress post includes the article body and its published cover.
+            // JSTOR Daily's page template also contains promos, recommendations and signup forms.
+            val endpoint = url.resolve("/wp-json/wp/v2/posts")!!.newBuilder()
+                .addQueryParameter("slug", slug)
+                .addQueryParameter("_fields", "link,title,content,excerpt,_links,_embedded")
+                .addQueryParameter("_embed", "wp:featuredmedia")
+                .build()
+            try {
+                val response = readPublishedJson(endpoint)
+                val post = response.takeIf { it.isJsonArray }?.asJsonArray?.firstOrNull()
+                    ?.takeIf { it.isJsonObject }?.asJsonObject ?: throw WebsiteUnavailable()
+                val canonical = post.text("link")?.toHttpUrlOrNull()
+                if (canonical != null && canonical.host == url.host &&
+                    canonical.encodedPath.trimEnd('/') == url.encodedPath.trimEnd('/')
+                ) {
+                    return publishedDocument(post, url)
+                }
+            } catch (_: IOException) {
+                // Fall back to the public webpage.
+            } catch (_: WebsiteUnavailable) {
+                // Fall back to the public webpage.
             }
+        }
+        return document(url)
+    }
 
-    suspend fun image(url: HttpUrl): ByteArray? {
-        return client.newCall(Request.Builder().url(url).header("Accept", "image/*").build())
+    suspend fun publishedArticle(document: Document): Document {
+        val page = document.location().toHttpUrlOrNull() ?: throw WebsiteUnavailable()
+        val endpoint = document.select("link[rel=alternate][type=application/json][href]")
+            .asSequence()
+            .mapNotNull { it.absUrl("href").toHttpUrlOrNull() }
+            .firstOrNull {
+                isWebsiteUrl(it) && it.host == page.host && it.port == page.port &&
+                    WORDPRESS_POST_PATH.matches(it.encodedPath)
+            } ?: throw WebsiteUnavailable()
+        val post = readPublishedJson(endpoint.newBuilder().setQueryParameter("_fields", "content").build())
+            .takeIf { it.isJsonObject }?.asJsonObject ?: throw WebsiteUnavailable()
+        return publishedDocument(post, page)
+    }
+
+    private suspend fun readPublishedJson(endpoint: HttpUrl): JsonElement {
+        val request = Request.Builder().url(endpoint).header("Accept", "application/json").build()
+        return client.newCall(request).readResponse { response ->
+            checkResponse(response.code)
+            val finalUrl = response.request.url
+            if (finalUrl.host != endpoint.host || finalUrl.port != endpoint.port ||
+                response.code == 206 || response.header("Content-Range") != null
+            ) throw WebsiteUnavailable()
+            val body = response.body ?: throw WebsiteUnavailable()
+            if (body.contentType()?.subtype != "json") throw WebsiteUnavailable()
+            val bytes = body.readAtMost(HTML_LIMIT)
+            runCatching { JsonParser.parseString(bytes.decodeToString()) }
+                .getOrElse { throw WebsiteUnavailable() }
+        }
+    }
+
+    private fun publishedDocument(post: JsonObject, url: HttpUrl): Document {
+        val content = post.rendered("content")?.takeIf(String::isNotBlank) ?: throw WebsiteUnavailable()
+        val page = Jsoup.parseBodyFragment("", url.toString())
+        post.rendered("title")?.let { page.title(Jsoup.parse(it).text()) }
+        post.rendered("excerpt")?.let {
+            page.head().appendElement("meta").attr("name", "description").attr("content", Jsoup.parse(it).text())
+        }
+        val article = page.body().appendElement("article")
+        val cover = runCatching {
+            post.getAsJsonObject("_embedded").getAsJsonArray("wp:featuredmedia")
+                .firstOrNull()?.asJsonObject
+        }.getOrNull()
+        cover?.text("source_url")?.toHttpUrlOrNull()?.takeIf(::isWebsiteUrl)?.let { image ->
+            val figure = article.appendElement("figure")
+            figure.appendElement("img").addClass("wp-post-image")
+                .attr("src", image.toString()).attr("alt", cover.text("alt_text").orEmpty())
+            cover.rendered("caption")?.let { Jsoup.parse(it).text() }?.takeIf(String::isNotBlank)?.let {
+                figure.appendElement("figcaption").text(it)
+            }
+            page.head().appendElement("meta").attr("property", "og:image").attr("content", image.toString())
+        }
+        article.append(content)
+        return page
+    }
+
+    private fun JsonObject.rendered(name: String): String? =
+        get(name)?.takeIf { it.isJsonObject }?.asJsonObject?.text("rendered")
+
+    private fun JsonObject.text(name: String): String? =
+        get(name)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
+
+    suspend fun image(url: HttpUrl, accept: String = "image/*"): ByteArray? {
+        return client.newCall(Request.Builder().url(url).header("Accept", accept).build())
             .readResponse { response ->
                 val body = response.body ?: return@readResponse null
                 if (!response.isSuccessful || body.contentType()?.type != "image") return@readResponse null
@@ -113,6 +202,21 @@ internal class WebsiteUnavailable : Exception()
 internal fun isWebsiteUrl(url: HttpUrl): Boolean =
     url.isHttps && url.username.isEmpty() && url.password.isEmpty()
 
+/** Some older bookmarks store JSTOR Daily's address without HTTPS. Keep the saved link as-is. */
+internal fun websiteDownloadUrl(link: String): HttpUrl? {
+    val address = link.trim { it.isWhitespace() || it == '\u200b' || it == '\ufeff' }
+    val url = address.toHttpUrlOrNull()
+        ?: "https://$address".toHttpUrlOrNull()?.takeIf {
+            it.host == "daily.jstor.org" && it.port == 443
+        } ?: return null
+    val httpsUrl = if (url.scheme == "http" && url.host == "daily.jstor.org" && url.port == 80) {
+        url.newBuilder().scheme("https").port(443).build()
+    } else {
+        url
+    }
+    return httpsUrl.takeIf(::isWebsiteUrl)
+}
+
 private fun publicWebsiteClient() = OkHttpClient.Builder()
     .followSslRedirects(false)
     .dns(object : Dns {
@@ -142,7 +246,9 @@ private fun isPublicAddress(address: InetAddress): Boolean {
         !(first == 198 && second in 18..19)
 }
 
-private val articleImageTypes = setOf("image/png", "image/jpeg", "image/gif", "image/webp")
+private val sharedWebsiteClient by lazy { publicWebsiteClient() }
 
-private const val HTML_LIMIT = 1024L * 1024
+private const val HTML_LIMIT = 2L * 1024 * 1024
 private const val IMAGE_LIMIT = 512L * 1024
+private val WORDPRESS_POST_PATH = Regex("/wp-json/wp/v2/posts/[0-9]+/?")
+private val JSTOR_ARTICLE_SLUG = Regex("[a-z0-9][a-z0-9-]*")

@@ -15,7 +15,7 @@ import org.koin.core.module.dsl.viewModel
 
 fun presenterModule() = module {
 
-    viewModel {
+    if (!BuildConfig.STANDALONE) viewModel {
         LoginViewModel(
             loginUseCase = get(),
             refreshTokenUseCase = get(),
@@ -31,7 +31,7 @@ fun presenterModule() = module {
             createTagUseCase = get(),
             renameTagUseCase = get(),
             deleteTagUseCase = get(),
-            settingsPreferenceDataSource = get(),
+            settingsPreferenceDataSource = if (BuildConfig.STANDALONE) null else get(),
         )
     }
 
@@ -43,7 +43,7 @@ fun presenterModule() = module {
             deleteBookmarkUseCase = get(),
             updateBookmarkCacheUseCase = get(),
             getLocalPagingBookmarksUseCase = get(),
-            downloadFileUseCase = get(),
+            downloadFileUseCase = if (BuildConfig.STANDALONE) null else get(),
             getAllRemoteBookmarksUseCase = get(),
             deleteLocalBookmarkUseCase = get(),
             syncManager = get(),
@@ -57,18 +57,18 @@ fun presenterModule() = module {
         SettingsViewModel(
             settingsPreferenceDataSource = get(),
             bookmarksRepository = get(),
-            sendLogoutUseCase = get(),
+            sendLogoutUseCase = if (BuildConfig.STANDALONE) null else get(),
             themeManager = get(),
             getTagsUseCase = get(),
             imageLoader = get(),
             syncWorks = get(),
-            networkLogger = get(),
-            changeServerUrlUseCase = get(),
+            networkLogger = if (BuildConfig.STANDALONE) null else get(),
+            changeServerUrlUseCase = if (BuildConfig.STANDALONE) null else get(),
             savedStateHandle = get(),
         )
     }
 
-    viewModel {
+    if (!BuildConfig.STANDALONE) viewModel {
         ArchiveViewModel(settings = get())
     }
 
@@ -91,7 +91,7 @@ fun presenterModule() = module {
         )
     }
 
-    viewModel {
+    if (!BuildConfig.STANDALONE) viewModel {
         NetworkLogViewModel(
             logger = get(),
         )

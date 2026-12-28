@@ -92,8 +92,8 @@ android {
         create("standalone") {
             dimension = "version"
             applicationId = "org.shiori.standalone"
-            versionCode = (findProperty("versionCode") as String).toInt() + 6
-            versionNameSuffix = "-standalone.7"
+            versionCode = (findProperty("versionCode") as String).toInt() + 22
+            versionNameSuffix = "-standalone.23"
             if (hasStandaloneSigning) signingConfig = signingConfigs.getByName("standaloneRelease")
             buildConfigField("boolean", "STANDALONE", "true")
             resValue("string", "app_name", "Shiori Standalone")
@@ -161,7 +161,6 @@ dependencies {
     implementation (libs.androidx.navigation.compose)
     implementation (libs.androidx.lifecycle.viewmodel.compose)
     implementation (libs.androidx.lifecycle.runtimeCompose)
-    implementation (libs.androidx.preference)
     implementation (libs.androidx.paging.compose)
     implementation (libs.androidx.paging.common)
 
@@ -181,10 +180,10 @@ dependencies {
     debugImplementation (libs.compose.ui.test.manifest)
     implementation (libs.bundles.compose)
 
-    implementation (libs.bundles.retrofit)
+    implementation(libs.gson)
+    implementation(libs.okhttp3.client)
 
     implementation (libs.koin.androidx.compose)
-    implementation (libs.androidx.datastore.preferences)
     implementation (libs.coil.compose)
     implementation (libs.coil.network.okhttp)
     // Coil's own cache strategy ignores HTTP caching headers entirely: without this the disk

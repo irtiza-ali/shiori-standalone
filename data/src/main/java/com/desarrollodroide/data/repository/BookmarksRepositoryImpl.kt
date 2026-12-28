@@ -42,13 +42,15 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
 class BookmarksRepositoryImpl(
-    private val apiService: RetrofitNetwork,
+    apiService: Lazy<RetrofitNetwork>,
     private val bookmarksDao: BookmarksDao,
     private val tagDao: TagDao,
     private val bookmarkHtmlDao: BookmarkHtmlDao,
     private val errorHandler: ErrorHandler,
     private val syncWorks: SyncWorks,
 ) : BookmarksRepository {
+    private val apiService by apiService
+
 
     private val TAG = "BookmarksRepository"
 

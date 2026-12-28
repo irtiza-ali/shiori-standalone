@@ -6,8 +6,10 @@ import java.io.File
 
 class FileRepositoryImpl(
     private val context: Context,
-    private val remoteDataSource: FileRemoteDataSource
+    remoteDataSource: Lazy<FileRemoteDataSource>
 ) : FileRepository {
+    private val remoteDataSource by remoteDataSource
+
     override suspend fun downloadFile(
         url: String,
         fileName: String,

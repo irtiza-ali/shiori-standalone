@@ -42,23 +42,36 @@ class LibraryBackupTest {
         val target = Room.inMemoryDatabaseBuilder(context, BookmarksDatabase::class.java).build()
         try {
             val backup = LibraryBackup(target, preferences(folder, scope), folder)
-            val records = (1..1500).map { index ->
-                PortableBookmark(
-                    url = "https://example.com/bookmark/$index",
-                    title = "Bookmark $index",
-                    tags = listOf(if (index % 2 == 0) "Even" else "Odd"),
-                )
+            for (size in listOf(100, 1_000, 5_000)) {
+                val records = (1..size).map { index ->
+                    PortableBookmark(
+                        url = "https://example.com/bookmark/$index",
+                        title = "Bookmark $index",
+                        tags = listOf(if (index % 2 == 0) "Even" else "Odd"),
+                        article = "<p>Offline article $index</p>".takeIf { index % 20 == 0 },
+                    )
+                }
+                val output = ByteArrayOutputStream()
+                BookmarkFiles.write(output, BookmarkFileFormat.ZIP, PortableLibrary(records))
+                val archive = output.toByteArray()
+                val prepared = backup.prepare { archive.inputStream() }
+                assertEquals(size, backup.restore(prepared, replace = true).added)
+                val tag = target.tagDao().getAllTags().first().single { it.name == "Even" }
+                val bookmarks = target.bookmarksDao()
+                assertEquals(size / 2, bookmarks.countShown("", listOf(tag.id), true, false, null).first())
+                assertEquals(1, bookmarks.countShown("Bookmark $size", listOf(tag.id), true, false, null).first())
+                assertEquals(size, backup.restore(prepared, replace = false).merged)
+                val rows = bookmarks.getAll().first()
+                assertEquals(size, rows.size)
+                val last = rows.single { it.url.endsWith("/$size") }
+                assertEquals("<p>Offline article $size</p>",
+                    target.bookmarkHtmlDao().getBookmarkHtml(last.id)?.readableContentHtml)
+                val exported = ByteArrayOutputStream()
+                assertEquals(size, backup.export(BookmarkFileFormat.ZIP) { exported })
+                val reimported = backup.prepare { exported.toByteArray().inputStream() }
+                assertEquals(size, reimported.bookmarks)
+                assertEquals(size / 20, reimported.library.bookmarks.count { it.article != null })
             }
-            val output = ByteArrayOutputStream()
-            BookmarkFiles.write(output, BookmarkFileFormat.ZIP, PortableLibrary(records))
-            val prepared = backup.prepare { output.toByteArray().inputStream() }
-            assertEquals(1500, backup.restore(prepared, replace = false).added)
-            val tag = target.tagDao().getAllTags().first().single { it.name == "Even" }
-            val bookmarks = target.bookmarksDao()
-            assertEquals(750, bookmarks.countShown("", listOf(tag.id), true, false, null).first())
-            assertEquals(1, bookmarks.countShown("Bookmark 1498", listOf(tag.id), true, false, null).first())
-            assertEquals(1500, backup.restore(prepared, replace = false).merged)
-            assertEquals(1500, bookmarks.getAll().first().size)
         } finally {
             target.close()
             scope.cancel()
@@ -105,7 +118,10 @@ class LibraryBackupTest {
             val plan = reader.prepare { output.toByteArray().inputStream() }
             assertTrue(plan.canReplace)
             val targetLibrary = LocalBookmarkLibrary(target, ErrorHandlerImpl())
-            targetLibrary.add(bookmark.copy(url = "$url#other", title = "Keep this title", tags = listOf(Tag(-1, "Local")), imageURL = ""))
+            targetLibrary.add(bookmark.copy(
+                url = "$url#other", title = "Keep this title", tags = listOf(Tag(-1, "Local")),
+                imageURL = "", hasContent = true,
+            ))
             targetLibrary.add(bookmark.copy(url = "https://example.org/", title = "Keep this bookmark", tags = emptyList(), imageURL = ""))
             assertEquals(BookmarkImportResult(0, 1, 0), reader.restore(plan, replace = false))
             assertEquals(BookmarkImportResult(0, 1, 0), reader.restore(plan, replace = false))
@@ -127,6 +143,58 @@ class LibraryBackupTest {
         } finally {
             source.close()
             target.close()
+            scope.cancel()
+            folder.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun aFailedReplacementRollsBackBookmarksTagsAndArticles() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val folder = File(context.cacheDir, "backup-rollback-${UUID.randomUUID()}").apply { mkdir() }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val path = File(folder, "library.db").absolutePath
+        fun open() = Room.databaseBuilder(context, BookmarksDatabase::class.java, path).build()
+        try {
+            val db = open()
+            try {
+                val library = LocalBookmarkLibrary(db, ErrorHandlerImpl())
+                library.add(Bookmark.mock().copy(
+                    url = "https://example.com/keep", title = "Keep", tags = listOf(Tag(-1, "Reading")),
+                    hasContent = false, imageURL = "",
+                ))
+                val row = db.bookmarksDao().getAll().first().single()
+                db.bookmarksDao().setArticleRequest(row.id, row.url, "saved")
+                storeArticle(db, row.id, "saved", row.url, "<p>Existing offline article</p>")
+                db.openHelper.writableDatabase.execSQL("""
+                    CREATE TRIGGER reject_second_import BEFORE INSERT ON bookmarks
+                    WHEN NEW.title = 'Reject import'
+                    BEGIN SELECT RAISE(ABORT, 'Simulated write failure'); END
+                """.trimIndent())
+                val bytes = ByteArrayOutputStream().apply {
+                    BookmarkFiles.write(this, BookmarkFileFormat.ZIP, PortableLibrary(listOf(
+                        PortableBookmark(url = "https://example.com/first", title = "First", tags = listOf("New")),
+                        PortableBookmark(url = "https://example.com/reject", title = "Reject import"),
+                    )))
+                }.toByteArray()
+                val backup = LibraryBackup(db, preferences(folder, scope), folder)
+                val prepared = backup.prepare { bytes.inputStream() }
+                val failure = runCatching { backup.restore(prepared, replace = true) }.exceptionOrNull()
+                assertTrue("The injected write error should fail replacement", failure is android.database.sqlite.SQLiteException)
+            } finally {
+                db.close()
+            }
+            val reopened = open()
+            try {
+                val saved = reopened.bookmarksDao().getAll().first().single()
+                assertEquals("Keep", saved.title)
+                assertEquals("Reading", reopened.tagDao().observeTagsWithCounts().first().single().name)
+                assertEquals("<p>Existing offline article</p>",
+                    reopened.bookmarkHtmlDao().getBookmarkHtml(saved.id)?.readableContentHtml)
+            } finally {
+                reopened.close()
+            }
+        } finally {
             scope.cancel()
             folder.deleteRecursively()
         }

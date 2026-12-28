@@ -96,13 +96,17 @@ private fun EmptyLibraryMessage(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        EmptyIllustration(icon = icon)
+        if (BuildConfig.STANDALONE) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(32.dp), tint = MaterialTheme.colorScheme.primary)
+        } else {
+            EmptyIllustration(icon = icon)
+        }
         Text(
-            modifier = Modifier.padding(top = 32.dp),
+            modifier = Modifier.padding(top = if (BuildConfig.STANDALONE) 12.dp else 32.dp),
             text = title,
             style = MaterialTheme.typography.headlineLarge,
-            fontSize = 32.sp,
-            lineHeight = 36.sp,
+            fontSize = if (BuildConfig.STANDALONE) 24.sp else 32.sp,
+            lineHeight = if (BuildConfig.STANDALONE) 28.sp else 36.sp,
             fontWeight = FontWeight.Black,
             letterSpacing = (-1).sp,
             color = MaterialTheme.colorScheme.onSurface,
@@ -119,7 +123,7 @@ private fun EmptyLibraryMessage(
             FilledTonalButton(
                 onClick = onAction,
                 modifier = Modifier
-                    .padding(top = 24.dp)
+                    .padding(top = if (BuildConfig.STANDALONE) 12.dp else 24.dp)
                     .height(48.dp),
                 shape = CircleShape,
             ) {

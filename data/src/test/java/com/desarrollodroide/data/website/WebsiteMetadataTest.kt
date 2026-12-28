@@ -8,6 +8,8 @@ import okhttp3.Call
 import okhttp3.EventListener
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.ResponseBody.Companion.toResponseBody
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.SocketPolicy
@@ -18,9 +20,47 @@ import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class WebsiteMetadataTest {
+    @Test
+    fun `JSTOR Daily bookmark URLs resolve to the public HTTPS address`() {
+        val path = "the-rise-and-fall-of-the-public-sandbox/"
+        val expected = "https://daily.jstor.org/$path"
+        listOf(expected, "http://daily.jstor.org/$path", "daily.jstor.org/$path", "\uFEFF$expected\u200B")
+            .forEach { assertEquals(expected, websiteDownloadUrl(it)?.toString()) }
+        assertNull(websiteDownloadUrl("http://daily.jstor.org:8080/$path"))
+        assertNull(websiteDownloadUrl("http://daily.jstor.org.example.net/$path"))
+        assertNull(websiteDownloadUrl("http://reader:password@daily.jstor.org/$path"))
+        assertNull(websiteDownloadUrl("http://192.168.1.1/$path"))
+        assertNull(websiteDownloadUrl("ftp://daily.jstor.org/$path"))
+    }
+
+    @Test
+    fun `JSTOR Daily downloads the public post and resolves its featured image`() = runBlocking {
+        val body = "The city archives document how public spaces have changed over several generations. ".repeat(4)
+        val url = "https://daily.jstor.org/public-sandbox/".toHttpUrl()
+        val client = WebsiteMetadataClient(OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            assertEquals("/wp-json/wp/v2/posts", request.url.encodedPath)
+            assertEquals("public-sandbox", request.url.queryParameter("slug"))
+            assertEquals("application/json", request.header("Accept"))
+            okhttp3.Response.Builder().request(request).protocol(okhttp3.Protocol.HTTP_1_1)
+                .code(200).message("OK")
+                .body(
+                    """[{"link":"$url","title":{"rendered":"Public sandbox"},"content":{"rendered":"<p>$body</p>"},
+                        "_embedded":{"wp:featuredmedia":[{"source_url":"https://daily.jstor.org/cover.jpg",
+                        "caption":{"rendered":"<p>Archive photo</p>"}}]}}]"""
+                        .toResponseBody("application/json".toMediaType()),
+                ).build()
+        }.build())
+        val document = client.articlePage(url)
+        assertEquals("Public sandbox", client.metadata(document).title)
+        assertEquals("https://daily.jstor.org/cover.jpg", document.selectFirst("figure img")?.absUrl("src"))
+        assertTrue(ArticleExtractor.extract(document).contains(body.trim()))
+    }
+
     @Test
     fun `parses website text and resolves preview links against the page`() = runBlocking {
         MockWebServer().use { server ->
@@ -49,7 +89,7 @@ class WebsiteMetadataTest {
             server.enqueue(MockResponse().setResponseCode(503))
             server.enqueue(MockResponse().setHeader("Content-Type", "application/pdf").setBody("PDF"))
             server.enqueue(MockResponse().setHeader("Content-Type", "text/html").setChunkedBody(
-                "x".repeat(1024 * 1024 + 1), 4096,
+                "x".repeat(2 * 1024 * 1024 + 1), 4096,
             ))
             assertFailsWith<IOException> { client.fetch(server.url("/temporarily-unavailable")) }
             assertFailsWith<WebsiteUnavailable> { client.fetch(server.url("/pdf")) }
@@ -57,6 +97,18 @@ class WebsiteMetadataTest {
         }
         assertFalse(isWebsiteUrl("http://example.com".toHttpUrl()))
         assertFalse(isWebsiteUrl("https://user:password@example.com".toHttpUrl()))
+    }
+
+    @Test
+    fun `extracts a readable article from a document above one MiB`() = runBlocking {
+        MockWebServer().use { server ->
+            val article = "The article is readable even when its host sends a large page. ".repeat(5)
+            val html = "<!--" + "x".repeat(1250 * 1024) + "--><article><p>$article</p></article>"
+            server.enqueue(MockResponse().setHeader("Content-Type", "text/html").setBody(html))
+            val client = WebsiteMetadataClient(OkHttpClient())
+            val saved = ArticleExtractor.extract(client.document(server.url("/article")))
+            assertTrue(saved.contains(article.trim()))
+        }
     }
 
     @Test
@@ -68,8 +120,27 @@ class WebsiteMetadataTest {
                 .setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY))
             server.enqueue(MockResponse().setHeader("Content-Type", "text/html").setBody(article))
             assertFailsWith<IOException> { client.document(server.url("/article")) }
-            val html = ArticleExtractor.extract(client.document(server.url("/article"))) { null }
+            val html = ArticleExtractor.extract(client.document(server.url("/article")))
             assertTrue(html.contains("The restored page"))
+            assertEquals(2, server.requestCount)
+        }
+    }
+
+    @Test
+    fun `rejects partial HTML and shares one response between metadata and article extraction`() = runBlocking {
+        MockWebServer().use { server ->
+            val client = WebsiteMetadataClient(OkHttpClient())
+            val paragraph = "An article can share its original HTML response with bookmark details. ".repeat(3)
+            val html = "<title>Shared title</title><article><p>$paragraph</p></article>"
+            server.enqueue(MockResponse().setResponseCode(206)
+                .setHeader("Content-Range", "bytes 0-299/500")
+                .setHeader("Content-Type", "text/html").setBody(html))
+            server.enqueue(MockResponse().setHeader("Content-Type", "text/html").setBody(html))
+            val url = server.url("/story")
+            assertFailsWith<IOException> { client.document(url) }
+            val document = client.document(url)
+            assertEquals("Shared title", client.metadata(document).title)
+            assertTrue(ArticleExtractor.extract(document).contains("original HTML response"))
             assertEquals(2, server.requestCount)
         }
     }

@@ -41,7 +41,7 @@ import org.koin.android.ext.koin.androidContext
 import org.koin.core.qualifier.named
 import org.koin.dsl.module
 
-fun dataModule(standalone: Boolean = false) = module {
+fun dataModule() = module {
 
     val preferencesDataStoreQualifier = named("preferencesDataStore")
     val protoDataStoreQualifier = named("protoDataStore")
@@ -84,18 +84,12 @@ fun dataModule(standalone: Boolean = false) = module {
 
 
 
-    single { AuthRepositoryImpl(
-        apiService = get(),
-        settingsPreferenceDataSource = get(),
-        errorHandler = get()
-    ) as AuthRepository }
-
     single { SettingsRepositoryImpl(
         settingsPreferenceDataSource = get()
     ) as SettingsRepository }
 
     single { BookmarksRepositoryImpl(
-        apiService = get(),
+        apiService = lazy { get() },
         bookmarksDao = get(),
         tagDao = get(),
         bookmarkHtmlDao = get(),
@@ -103,38 +97,7 @@ fun dataModule(standalone: Boolean = false) = module {
         syncWorks = get(),
     ) as BookmarksRepository }
 
-    single { FileRepositoryImpl(
-        context = androidContext(),
-        remoteDataSource = get(),
-    ) as FileRepository }
-
-    single {
-        SystemRepositoryImpl(
-            apiService = get(),
-            settingsPreferenceDataSource = get(),
-            errorHandler = get()
-        ) as SystemRepository
-    }
-
     single { WorkManager.getInstance(get<Context>()) }
-    if (standalone) {
-        single { WebsiteMetadataQueue(workManager = get()) }
-        single { OfflineArticles(database = get(), work = get()) }
-        single { LibraryBackup(database = get(), preferences = get(), cacheDir = androidContext().cacheDir) }
-        single {
-            LocalBookmarkLibrary(
-                database = get(), errorHandler = get(), websiteQueue = get(),
-                offlineArticles = get(), preferences = get(),
-            )
-        }
-        single<TagsRepository> { get<LocalBookmarkLibrary>() }
-        single<SyncWorks> { DisabledSyncWorks }
-    } else {
-        single<TagsRepository> { TagsRepositoryImpl(apiService = get(), tagsDao = get(), errorHandler = get()) }
-        single<SyncWorks> { SyncWorksImpl(workManager = get(), bookmarksDao = get()) }
-    }
-
-    single { FileRemoteDataSource(client = get()) }
     single { ErrorHandlerImpl() as ErrorHandler }
 
     single {
@@ -143,4 +106,33 @@ fun dataModule(standalone: Boolean = false) = module {
         ) as CrashHandler
     }
 
+}
+
+fun standaloneDataModule() = module {
+    single { WebsiteMetadataQueue(workManager = get()) }
+    single { OfflineArticles(database = get(), work = get()) }
+    single { LibraryBackup(database = get(), preferences = get(), cacheDir = androidContext().cacheDir) }
+    single {
+        LocalBookmarkLibrary(
+            database = get(), errorHandler = get(), websiteQueue = get(),
+            offlineArticles = get(), preferences = get(),
+        )
+    }
+    single<TagsRepository> { get<LocalBookmarkLibrary>() }
+    single<SyncWorks> { DisabledSyncWorks }
+}
+
+fun serverDataModule() = module {
+    single<AuthRepository> {
+        AuthRepositoryImpl(apiService = get(), settingsPreferenceDataSource = get(), errorHandler = get())
+    }
+    single<SystemRepository> {
+        SystemRepositoryImpl(apiService = get(), settingsPreferenceDataSource = get(), errorHandler = get())
+    }
+    single { FileRemoteDataSource(client = get()) }
+    single<FileRepository> {
+        FileRepositoryImpl(context = androidContext(), remoteDataSource = lazy { get() })
+    }
+    single<TagsRepository> { TagsRepositoryImpl(apiService = get(), tagsDao = get(), errorHandler = get()) }
+    single<SyncWorks> { SyncWorksImpl(workManager = get(), bookmarksDao = get()) }
 }

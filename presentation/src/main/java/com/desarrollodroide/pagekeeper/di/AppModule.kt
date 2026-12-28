@@ -46,13 +46,13 @@ fun appModule() = module {
         )
     }
 
-    single {
+    if (!BuildConfig.STANDALONE) single {
         SendLoginUseCase(
             authRepository = get()
         )
     }
 
-    single {
+    if (!BuildConfig.STANDALONE) single {
         SendLogoutUseCase(
             authRepository = get(),
             syncManager = get(),
@@ -77,7 +77,7 @@ fun appModule() = module {
         )
     }
 
-    single {
+    if (!BuildConfig.STANDALONE) single {
         ChangeServerUrlUseCase(
             authRepository = get(),
             settings = get(),
@@ -92,13 +92,13 @@ fun appModule() = module {
         )
     }
 
-    single {
+    if (!BuildConfig.STANDALONE) single {
         DownloadFileUseCase(
             fileRepository = get()
         )
     }
 
-    single {
+    if (!BuildConfig.STANDALONE) single {
         SystemLivenessUseCase(
             systemRepository = get()
         )
@@ -134,7 +134,7 @@ fun appModule() = module {
         )
     }
 
-    single {
+    if (!BuildConfig.STANDALONE) single {
         RefreshTokenUseCase(
             authRepository = get()
         )

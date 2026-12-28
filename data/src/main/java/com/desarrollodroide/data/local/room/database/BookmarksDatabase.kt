@@ -21,7 +21,7 @@ import java.util.concurrent.Executors
 
 @Database(
     entities = [BookmarkEntity::class, TagEntity::class, BookmarkHtmlEntity::class, BookmarkTagCrossRef::class],
-    version = 9
+    version = 10
 )
 @TypeConverters(TagsConverter::class)
 abstract class BookmarksDatabase : RoomDatabase() {
@@ -102,12 +102,17 @@ abstract class BookmarksDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_bookmark_tag_cross_ref_tagId ON bookmark_tag_cross_ref (tagId)")
+            }
+        }
+
         fun create(context: Context): BookmarksDatabase {
             return Room.databaseBuilder(
                 context,
                 BookmarksDatabase::class.java, "bookmarks_database"
             )
-                .allowMainThreadQueries()
                 .addMigrations(
                     MIGRATION_1_2,
                     MIGRATION_2_3,
@@ -117,6 +122,7 @@ abstract class BookmarksDatabase : RoomDatabase() {
                     MIGRATION_6_7,
                     MIGRATION_7_8,
                     MIGRATION_8_9,
+                    MIGRATION_9_10,
                 )
                 .logQueriesIf(BuildConfig.DEBUG)
                 .build()

@@ -7,6 +7,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.desarrollodroide.pagekeeper.BuildConfig
 import com.desarrollodroide.pagekeeper.R
 
 // Roboto Flex: one variable font (SIL OFL 1.1; the licence travels in the font's own name table),
@@ -30,7 +31,9 @@ private fun flex(weight: Int, opticalSize: Float? = null) = Font(
 // to the nearest one it has, and a "Black" title would quietly come out ExtraBold.
 private val TextWeights = listOf(400, 500, 600, 700, 800, 900)
 
-private fun flexFamily(opticalSize: Float?) = FontFamily(TextWeights.map { flex(it, opticalSize) })
+private fun flexFamily(opticalSize: Float?): FontFamily =
+    if (BuildConfig.STANDALONE) FontFamily.SansSerif
+    else FontFamily(TextWeights.map { flex(it, opticalSize) })
 
 /** Titles, body and labels: the font's default optical size, made for text. */
 val RobotoFlex = flexFamily(null)

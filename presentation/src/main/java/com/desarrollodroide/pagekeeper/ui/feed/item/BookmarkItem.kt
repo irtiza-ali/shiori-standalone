@@ -28,6 +28,12 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import com.desarrollodroide.pagekeeper.BuildConfig
+import com.desarrollodroide.pagekeeper.ui.readablecontent.OfflineArticleDialog
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import com.desarrollodroide.data.helpers.BookmarkViewType
@@ -47,6 +53,7 @@ data class BookmarkActions(
     val onToggleSelection: (Int) -> Unit = {},
     /** Re-fetch just this bookmark; what the pending banner offers. */
     val onClickRefresh: (GetBookmark) -> Unit = {},
+    val onManageOfflineArticle: (() -> Unit)? = null,
 )
 
 typealias GetBookmark = () -> Bookmark
@@ -70,6 +77,16 @@ fun BookmarkItem(
     isRefreshing: Boolean = false,
     hasSettledEmpty: Boolean = false,
 ) {
+    var showOfflineArticle by rememberSaveable { mutableStateOf(false) }
+    val cardActions = if (BuildConfig.STANDALONE && getBookmark().hasContent) {
+        actions.copy(onManageOfflineArticle = { showOfflineArticle = true })
+    } else {
+        actions
+    }
+    if (BuildConfig.STANDALONE && showOfflineArticle) {
+        OfflineArticleDialog(bookmark = getBookmark(), onDismiss = { showOfflineArticle = false })
+    }
+
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -113,7 +130,7 @@ fun BookmarkItem(
                 getBookmark = getBookmark,
                 serverURL = serverURL,
                 token = token,
-                actions = actions,
+                actions = cardActions,
                 isRefreshing = isRefreshing,
                 hasSettledEmpty = hasSettledEmpty,
             )
@@ -122,7 +139,7 @@ fun BookmarkItem(
                 getBookmark = getBookmark,
                 serverURL = serverURL,
                 token = token,
-                actions = actions,
+                actions = cardActions,
                 isRefreshing = isRefreshing,
                 hasSettledEmpty = hasSettledEmpty,
             )

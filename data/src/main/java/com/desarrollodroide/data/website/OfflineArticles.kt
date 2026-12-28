@@ -2,6 +2,7 @@ package com.desarrollodroide.data.website
 
 import android.content.Context
 import androidx.room.withTransaction
+import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
@@ -15,16 +16,18 @@ import androidx.work.workDataOf
 import com.desarrollodroide.data.local.room.database.BookmarksDatabase
 import com.desarrollodroide.data.local.room.entity.BookmarkHtmlEntity
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import java.io.IOException
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 
 enum class ArticleDownloadState { NONE, QUEUED, DOWNLOADING, FAILED }
 
@@ -55,35 +58,52 @@ class OfflineArticles(private val database: BookmarksDatabase, private val work:
                 WorkInfo.State.FAILED -> ArticleDownloadState.FAILED
                 else -> ArticleDownloadState.NONE
             },
-            canDownload = bookmark?.url?.toHttpUrlOrNull()?.let(::isWebsiteUrl) == true,
+            canDownload = bookmark?.url?.let(::websiteDownloadUrl) != null,
         )
     }
 
-    suspend fun download(id: Int) = enqueueDownload(id, newBookmarkUrl = null)
+    suspend fun download(id: Int) {
+        enqueueDownload(id, newBookmarkUrl = null, metadataKey = null)
+    }
 
-    suspend fun downloadWhenSaved(id: Int, url: String) = enqueueDownload(id, newBookmarkUrl = url)
+    suspend fun downloadWhenSaved(id: Int, url: String, metadataKey: String?): Boolean =
+        enqueueDownload(id, newBookmarkUrl = url, metadataKey = metadataKey)
 
-    private suspend fun enqueueDownload(id: Int, newBookmarkUrl: String?) = requests.withLock {
-        val key = UUID.randomUUID().toString()
-        val ready = database.withTransaction {
-            val bookmark = bookmarks.getBookmarkById(id) ?: return@withTransaction false
-            val url = bookmark.url
-            if (newBookmarkUrl != null &&
-                (url != newBookmarkUrl || bookmark.hasContent || bookmark.articleRequestKey != null)
-            ) return@withTransaction false
-            if (url.toHttpUrlOrNull()?.let(::isWebsiteUrl) != true) return@withTransaction false
-            bookmarks.setArticleRequest(id, url, key) == 1
-        }
-        if (ready) {
+    private suspend fun enqueueDownload(id: Int, newBookmarkUrl: String?, metadataKey: String?): Boolean =
+        requests.withLock {
+            val bookmark = bookmarks.getBookmarkById(id) ?: return@withLock false
+            if (newBookmarkUrl != null && (bookmark.url != newBookmarkUrl || bookmark.hasContent)) {
+                return@withLock false
+            }
+            if (websiteDownloadUrl(bookmark.url) == null) return@withLock false
+            val previousKey = bookmark.articleRequestKey
+            if (previousKey != null && work.getWorkInfosForUniqueWorkFlow(workName(id)).first().any {
+                    !it.state.isFinished && previousKey in it.tags
+                }
+            ) return@withLock true
+
+            val key = UUID.randomUUID().toString()
             val request = OneTimeWorkRequestBuilder<OfflineArticleWorker>()
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-                .setInputData(workDataOf(ARTICLE_ID to id, ARTICLE_KEY to key))
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+                .setInputData(workDataOf(ARTICLE_ID to id, ARTICLE_KEY to key, ARTICLE_METADATA_KEY to metadataKey))
                 .addTag(OFFLINE_ARTICLE_TAG)
                 .addTag(key)
                 .build()
-            work.enqueueUniqueWork(workName(id), ExistingWorkPolicy.REPLACE, request).await()
+
+            // The bookmark may be saved by a screen that is about to leave composition.
+            // Keep the request key and WorkManager enqueue paired if that screen is cancelled.
+            withContext(NonCancellable) {
+                if (bookmarks.setArticleRequest(id, bookmark.url, key) != 1) return@withContext false
+                try {
+                    work.enqueueUniqueWork(workName(id), ExistingWorkPolicy.REPLACE, request).await()
+                    true
+                } catch (error: Exception) {
+                    bookmarks.restoreArticleRequest(id, key, previousKey)
+                    throw error
+                }
+            }
         }
-    }
 
     suspend fun remove(id: Int) = requests.withLock {
         database.withTransaction {
@@ -108,28 +128,36 @@ class OfflineArticleWorker(context: Context, params: WorkerParameters) :
     CoroutineWorker(context, params), KoinComponent {
     private val database: BookmarksDatabase by inject()
 
-    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
-        val id = inputData.getInt(ARTICLE_ID, 0)
-        val key = inputData.getString(ARTICLE_KEY) ?: return@withContext Result.failure()
-        val bookmarks = database.bookmarksDao()
-        val row = bookmarks.getBookmarkById(id)?.takeIf { it.articleRequestKey == key }
-            ?: return@withContext Result.success()
-        val url = row.url.toHttpUrlOrNull()?.takeIf(::isWebsiteUrl) ?: return@withContext Result.failure()
-        try {
-            val client = WebsiteMetadataClient()
-            val html = ArticleExtractor.extract(client.document(url)) { candidate ->
+    override suspend fun doWork(): Result = runDownload(database, WebsiteMetadataClient())
+
+    internal suspend fun runDownload(database: BookmarksDatabase, client: WebsiteMetadataClient): Result =
+        withContext(Dispatchers.IO) {
+            val id = inputData.getInt(ARTICLE_ID, 0)
+            val key = inputData.getString(ARTICLE_KEY) ?: return@withContext Result.failure()
+            val bookmarks = database.bookmarksDao()
+            val row = bookmarks.getBookmarkById(id)?.takeIf { it.articleRequestKey == key }
+                ?: return@withContext Result.success()
+            val url = websiteDownloadUrl(row.url) ?: return@withContext Result.failure()
+            try {
+                val document = client.articlePage(url)
+                val metadataKey = inputData.getString(ARTICLE_METADATA_KEY)
+                if (metadataKey != null && row.metadataKey == metadataKey) {
+                    saveWebsiteMetadata(applicationContext, bookmarks, row, metadataKey, client, client.metadata(document))
+                }
+                val html = try {
+                    ArticleExtractor.extractOffline(document, client::offlineImage)
+                } catch (_: WebsiteUnavailable) {
+                    ArticleExtractor.extractOffline(client.publishedArticle(document), client::offlineImage)
+                }
                 ensureActive()
-                client.articleImage(candidate)
+                storeArticle(database, id, key, row.url, html)
+                Result.success()
+            } catch (_: WebsiteUnavailable) {
+                Result.failure()
+            } catch (_: IOException) {
+                if (runAttemptCount < ARTICLE_MAX_RETRIES) Result.retry() else Result.failure()
             }
-            ensureActive()
-            storeArticle(database, id, key, row.url, html)
-            Result.success()
-        } catch (_: WebsiteUnavailable) {
-            Result.failure()
-        } catch (_: IOException) {
-            if (runAttemptCount < 2) Result.retry() else Result.failure()
         }
-    }
 }
 
 internal suspend fun storeArticle(database: BookmarksDatabase, id: Int, key: String, url: String, html: String) =
@@ -143,3 +171,6 @@ private fun workName(id: Int) = "offline-article-$id"
 private const val OFFLINE_ARTICLE_TAG = "offline-article"
 private const val ARTICLE_ID = "article_bookmark_id"
 private const val ARTICLE_KEY = "article_request_key"
+
+private const val ARTICLE_METADATA_KEY = "article_metadata_key"
+private const val ARTICLE_MAX_RETRIES = 4

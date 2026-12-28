@@ -9,6 +9,7 @@ sealed class NavItem(
 ) {
     data object LoginNavItem : NavItem("login")
     data object HomeNavItem : NavItem("home")
+    data object AddBookmarkNavItem : NavItem("add_bookmark")
     data object SettingsNavItem : NavItem("settings")
     data object TagsNavItem : NavItem("tags")
     data object TermsOfUseNavItem : NavItem("termsOfUse")

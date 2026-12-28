@@ -1,0 +1,162 @@
+"""Host SQLite checks for upgrades and persistence across abrupt process exit."""
+
+import re
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import unittest
+from contextlib import closing
+from pathlib import Path
+
+
+ROOM = Path(__file__).resolve().parents[3] / "src/main/java/com/desarrollodroide/data/local/room"
+DATABASE_SOURCE = (ROOM / "database/BookmarksDatabase.kt").read_text()
+BOOKMARKS_DAO = (ROOM / "dao/BookmarksDao.kt").read_text()
+
+# Schema of the existing version 7 fixture in StandaloneMigrationTest.
+VERSION_SEVEN = """
+CREATE TABLE bookmarks (
+    id INTEGER NOT NULL PRIMARY KEY, url TEXT NOT NULL, title TEXT NOT NULL,
+    excerpt TEXT NOT NULL, author TEXT NOT NULL, is_public INTEGER NOT NULL,
+    created_at TEXT NOT NULL DEFAULT '', modified_date TEXT NOT NULL,
+    image_url TEXT NOT NULL, has_content INTEGER NOT NULL, has_archive INTEGER NOT NULL,
+    has_ebook INTEGER NOT NULL DEFAULT 0, tags TEXT NOT NULL,
+    create_archive INTEGER NOT NULL, create_ebook INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE tags (id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, n_bookmarks INTEGER NOT NULL);
+CREATE TABLE bookmark_html (id INTEGER NOT NULL PRIMARY KEY, url TEXT NOT NULL, readableContentHtml TEXT NOT NULL);
+CREATE TABLE bookmark_tag_cross_ref (bookmarkId INTEGER NOT NULL, tagId INTEGER NOT NULL, PRIMARY KEY (bookmarkId, tagId));
+PRAGMA user_version=7;
+"""
+
+BOOKMARK_URL = "https://example.test/reading"
+SAVED_HTML = "<p>A downloaded article for offline reading.</p>"
+INITIAL_DATA = """
+INSERT INTO bookmarks VALUES (
+    10, ?, 'Saved bookmark', '', '', 0, '2025-01-01 01:02:03', '2025-01-01 01:02:03',
+    '', 1, 0, 0, '[{"id":2,"name":"Reading","selected":false,"nBookmarks":1}]', 0, 0
+)
+"""
+
+REPLACE_LIBRARY = (
+    "DELETE FROM bookmark_html",
+    "DELETE FROM bookmark_tag_cross_ref",
+    "DELETE FROM bookmarks",
+    "DELETE FROM tags",
+)
+
+
+def migrate(database, target):
+    version, = database.execute("PRAGMA user_version").fetchone()
+    while version < target:
+        next_version = version + 1
+        migration = re.search(
+            rf"val MIGRATION_{version}_{next_version}\b(.*?)(?=\n        (?:val|fun) )",
+            DATABASE_SOURCE, re.S,
+        )
+        statements = re.findall(r'\.execSQL\(\s*"([^"]+)"\s*\)', migration.group(1))
+        if not statements:
+            raise AssertionError(f"Expected SQL for migration {version} to {next_version}")
+        database.execute("BEGIN")
+        for statement in statements:
+            database.execute(statement)
+        database.execute(f"PRAGMA user_version={next_version}")
+        database.commit()
+        version = next_version
+
+
+def create_fixture(path, version):
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("PRAGMA journal_mode=WAL")
+        db.executescript(VERSION_SEVEN)
+        db.execute(INITIAL_DATA, (BOOKMARK_URL,))
+        db.execute("INSERT INTO tags VALUES (2, 'Reading', 1)")
+        db.execute("INSERT INTO bookmark_tag_cross_ref VALUES (10, 2)")
+        db.execute("INSERT INTO bookmark_html VALUES (10, ?, ?)", (BOOKMARK_URL, SAVED_HTML))
+        db.commit()
+        migrate(db, version)
+
+
+class StandaloneIntegrityTest(unittest.TestCase):
+    def assert_saved_library(self, db, title="Saved bookmark"):
+        self.assertEqual(db.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
+        self.assertEqual(db.execute("SELECT id, url, title, has_content FROM bookmarks").fetchall(),
+                         [(10, BOOKMARK_URL, title, 1)])
+        self.assertEqual(db.execute("SELECT id, url, readableContentHtml FROM bookmark_html").fetchall(),
+                         [(10, BOOKMARK_URL, SAVED_HTML)])
+        self.assertEqual(db.execute("SELECT id, name FROM tags").fetchall(), [(2, "Reading")])
+        self.assertEqual(db.execute("SELECT * FROM bookmark_tag_cross_ref").fetchall(), [(10, 2)])
+
+    def test_upgrades_preserve_bookmarks_articles_and_tags(self):
+        for version in (7, 8, 9):
+            with self.subTest(version=version), tempfile.TemporaryDirectory() as folder:
+                path = Path(folder) / "library.db"
+                create_fixture(path, version)
+                with closing(sqlite3.connect(path)) as db:
+                    migrate(db, 10)
+                with closing(sqlite3.connect(path)) as db:
+                    self.assert_saved_library(db)
+                    self.assertEqual(db.execute("PRAGMA user_version").fetchone(), (10,))
+                    self.assertEqual(
+                        db.execute("PRAGMA index_info(index_bookmark_tag_cross_ref_tagId)").fetchall(),
+                        [(0, 1, "tagId")],
+                    )
+
+    def test_interrupted_replacement_rolls_back_after_process_exit(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "library.db"
+            create_fixture(path, 10)
+            program = f"""
+import os
+import sqlite3
+import sys
+db = sqlite3.connect(sys.argv[1])
+db.execute('BEGIN IMMEDIATE')
+for statement in {REPLACE_LIBRARY!r}:
+    db.execute(statement)
+os._exit(47)
+"""
+            child = subprocess.run([sys.executable, "-c", program, str(path)], timeout=15)
+            self.assertEqual(child.returncode, 47)
+            with closing(sqlite3.connect(path)) as db:
+                self.assert_saved_library(db)
+
+    def test_committed_edit_survives_abrupt_exit(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "library.db"
+            create_fixture(path, 10)
+            program = """
+import os
+import sqlite3
+import sys
+db = sqlite3.connect(sys.argv[1])
+db.execute("UPDATE bookmarks SET title = 'Committed edit' WHERE id = 10")
+db.commit()
+os._exit(48)
+"""
+            child = subprocess.run([sys.executable, "-c", program, str(path)], timeout=15)
+            self.assertEqual(child.returncode, 48)
+            with closing(sqlite3.connect(path)) as db:
+                self.assert_saved_library(db, title="Committed edit")
+
+    def test_interrupted_refresh_cannot_overwrite_saved_article_with_a_stale_request(self):
+        mark_saved = re.search(r'@Query\("([^"]+)"\)\s*suspend fun markArticleSaved', BOOKMARKS_DAO).group(1)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "library.db"
+            create_fixture(path, 10)
+            with closing(sqlite3.connect(path)) as db:
+                db.execute("UPDATE bookmarks SET articleRequestKey = 'superseded' WHERE id = 10")
+                db.commit()
+                db.execute("UPDATE bookmarks SET articleRequestKey = 'latest' WHERE id = 10")
+                db.commit()
+            with closing(sqlite3.connect(path)) as db:
+                changed = db.execute(mark_saved, {"id": 10, "key": "superseded"}).rowcount
+                self.assertEqual(changed, 0)
+                self.assert_saved_library(db)
+                changed = db.execute(mark_saved, {"id": 10, "key": "latest"}).rowcount
+                self.assertEqual(changed, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -19,6 +19,7 @@ import com.desarrollodroide.pagekeeper.ui.login.messageForUser
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -28,7 +29,7 @@ class TagsViewModel(
     private val createTagUseCase: CreateTagUseCase,
     private val renameTagUseCase: RenameTagUseCase,
     private val deleteTagUseCase: DeleteTagUseCase,
-    private val settingsPreferenceDataSource: SettingsPreferenceDataSource,
+    private val settingsPreferenceDataSource: SettingsPreferenceDataSource?,
 ) : ViewModel() {
 
     /**
@@ -46,8 +47,8 @@ class TagsViewModel(
     val actionError = _actionError.asStateFlow()
 
     /** The server only deletes a tag for an administrator. Renaming is for everybody. */
-    val canDeleteTags = settingsPreferenceDataSource.getUser()
-        .map { !it.account.isKnownNotAdmin }
+    val canDeleteTags = (settingsPreferenceDataSource?.getUser()
+        ?.map { !it.account.isKnownNotAdmin } ?: flowOf(true))
         .stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
     init {
@@ -57,8 +58,8 @@ class TagsViewModel(
     fun refresh() {
         viewModelScope.launch {
             getTagsUseCase(
-                serverUrl = settingsPreferenceDataSource.getUrl(),
-                token = settingsPreferenceDataSource.getToken(),
+                serverUrl = settingsPreferenceDataSource?.getUrl().orEmpty(),
+                token = settingsPreferenceDataSource?.getToken().orEmpty(),
             ).collect { result ->
                 when (result) {
                     is Result.Loading -> _tagsUiState.isLoading(true)
@@ -76,8 +77,8 @@ class TagsViewModel(
         if (name.isBlank()) return
         viewModelScope.launch {
             createTagUseCase(
-                serverUrl = settingsPreferenceDataSource.getUrl(),
-                token = settingsPreferenceDataSource.getToken(),
+                serverUrl = settingsPreferenceDataSource?.getUrl().orEmpty(),
+                token = settingsPreferenceDataSource?.getToken().orEmpty(),
                 name = name,
             ).collect { it.reportIfFailed("Could not create tag") }
         }
@@ -87,8 +88,8 @@ class TagsViewModel(
         if (newName.isBlank() || newName.trim() == tag.name) return
         viewModelScope.launch {
             renameTagUseCase(
-                serverUrl = settingsPreferenceDataSource.getUrl(),
-                token = settingsPreferenceDataSource.getToken(),
+                serverUrl = settingsPreferenceDataSource?.getUrl().orEmpty(),
+                token = settingsPreferenceDataSource?.getToken().orEmpty(),
                 tagId = tag.id,
                 name = newName,
             ).collect { it.reportIfFailed("Could not rename tag", missingRoute = NEEDS_SHIORI_1_8) }
@@ -98,8 +99,8 @@ class TagsViewModel(
     fun deleteTag(tag: Tag) {
         viewModelScope.launch {
             deleteTagUseCase(
-                serverUrl = settingsPreferenceDataSource.getUrl(),
-                token = settingsPreferenceDataSource.getToken(),
+                serverUrl = settingsPreferenceDataSource?.getUrl().orEmpty(),
+                token = settingsPreferenceDataSource?.getToken().orEmpty(),
                 tagId = tag.id,
             ).collect { it.reportIfFailed("Could not delete tag", missingRoute = NEEDS_SHIORI_1_8) }
         }

@@ -39,6 +39,9 @@ interface BookmarksDao {
   @Query("UPDATE bookmarks SET articleRequestKey = :key WHERE id = :id AND url = :url")
   suspend fun setArticleRequest(id: Int, url: String, key: String): Int
 
+  @Query("UPDATE bookmarks SET articleRequestKey = :previousKey WHERE id = :id AND articleRequestKey = :failedKey")
+  suspend fun restoreArticleRequest(id: Int, failedKey: String, previousKey: String?)
+
   @Query("UPDATE bookmarks SET has_content = 1 WHERE id = :id AND articleRequestKey = :key")
   suspend fun markArticleSaved(id: Int, key: String): Int
 
@@ -119,6 +122,7 @@ interface BookmarksDao {
                 SELECT 1 FROM bookmark_tag_cross_ref
                 WHERE bookmark_tag_cross_ref.bookmarkId = bookmarks.id
                 AND bookmark_tag_cross_ref.tagId IN (:tagIds))
+            WHEN :hiddenTagId IS NULL THEN 1
             ELSE NOT EXISTS (
                 SELECT 1 FROM bookmark_tag_cross_ref
                 WHERE bookmark_tag_cross_ref.bookmarkId = bookmarks.id

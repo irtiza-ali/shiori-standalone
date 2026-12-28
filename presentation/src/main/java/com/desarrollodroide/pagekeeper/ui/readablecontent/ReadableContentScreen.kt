@@ -1,16 +1,21 @@
 package com.desarrollodroide.pagekeeper.ui.readablecontent
 
+import com.desarrollodroide.pagekeeper.ui.components.CompactScreenHeader
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.layout.size
 import android.content.Context
 import android.content.Intent
 import android.content.ActivityNotFoundException
 import android.widget.Toast
 import android.os.Build
-import android.text.TextUtils
-import android.view.View
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.desarrollodroide.data.local.preferences.ReaderFontSize
+import com.desarrollodroide.data.local.preferences.SettingsPreferenceDataSource
+import org.koin.compose.koinInject
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,10 +37,6 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -45,6 +46,7 @@ import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -55,9 +57,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import com.desarrollodroide.data.website.prepareArticleForReading
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -72,8 +78,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import com.desarrollodroide.data.website.ArticleDownloadState
-import com.desarrollodroide.data.website.OfflineArticleState
 import com.desarrollodroide.pagekeeper.BuildConfig
 import com.desarrollodroide.pagekeeper.extensions.shareText
 import com.desarrollodroide.pagekeeper.ui.components.InfiniteProgressDialog
@@ -113,12 +117,15 @@ fun ReadableContentScreen(
     val readableContentState by readableContentViewModel.readableContentState.collectAsState()
     val offlineArticle = readableContentViewModel.offlineArticle.collectAsState().value
     val savedHtml = offlineArticle?.html
+    if (BuildConfig.STANDALONE && savedHtml != null) {
+        StandaloneArticle(savedHtml, bookmarkId, isRtl, embeddedInPane)
+        return
+    }
+
     val listState = rememberLazyListState()
-    val listProgress by remember {
+    val progress by remember {
         derivedStateOf { readingProgress(listState) }
     }
-    var webProgress by remember(bookmarkId, savedHtml) { mutableFloatStateOf(0f) }
-    val progress = if (BuildConfig.STANDALONE && savedHtml != null) webProgress else listProgress
     // Not persisted: a size for this reading, not a preference to manage in Settings.
     var textSizeStep by rememberSaveable { mutableIntStateOf(DefaultTextSizeStep) }
     val header: @Composable () -> Unit = {
@@ -135,17 +142,22 @@ fun ReadableContentScreen(
             OfflineArticleControls(
                 article = article,
                 onDownload = { readableContentViewModel.downloadArticle(bookmarkId) },
-                onRemove = { readableContentViewModel.removeArticle(bookmarkId) },
             )
         }
     }
 
     Scaffold(
         topBar = {
-            if (embeddedInPane && !(BuildConfig.STANDALONE && savedHtml != null)) {
+            if (embeddedInPane) {
                 ReadingProgress(progress = progress)
+            } else if (BuildConfig.STANDALONE) {
+                CompactScreenHeader(title = "Offline article", onBack = onBack) {
+                    IconButton(onClick = { context.shareText(bookmarkUrl) }) {
+                        Icon(Icons.Outlined.Share, contentDescription = "Share")
+                    }
+                }
             } else {
-                ReaderTopBar(onBack = onBack, progress = progress, insetStatusBar = !embeddedInPane)
+                ReaderTopBar(onBack = onBack, progress = progress, insetStatusBar = true)
             }
         },
         // The feed's scaffold has already inset this pane below the status bar. Left at the
@@ -160,34 +172,21 @@ fun ReadableContentScreen(
         ) {
             if (readableContentState.isLoading) {
                 InfiniteProgressDialog(onDismissRequest = {})
-            } else if (BuildConfig.STANDALONE && savedHtml != null) {
-                Column(Modifier.fillMaxSize().padding(top = 8.dp, bottom = 88.dp)) {
-                    offlineControls()
-                    val readerHtml = remember(bookmarkTitle, bookmarkUrl, bookmarkDate, savedHtml) {
-                        val title = TextUtils.htmlEncode(bookmarkTitle.ifBlank { bookmarkUrl })
-                        val date = TextUtils.htmlEncode(bookmarkDate)
-                        """<header class="shiori-bookmark"><h1>$title</h1><p>$date</p></header>$savedHtml"""
-                    }
-                    // A long page measured at its full document height can exceed the software
-                    // WebView layer's bitmap limit on older Android builds. Give the WebView a
-                    // fixed viewport so it draws and scrolls the page itself.
-                    ArticleWebView(
-                        html = readerHtml,
-                        isRtl = isRtl,
-                        textZoom = TextZoomSteps[textSizeStep],
-                        modifier = Modifier.weight(1f, fill = true),
-                        onProgress = { webProgress = it },
-                    )
-                }
             } else {
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxWidth(),
                     // Room for the floating toolbar, so the last lines can scroll clear of it.
-                    contentPadding = PaddingValues(top = 8.dp, bottom = 104.dp),
+                    contentPadding = PaddingValues(top = 8.dp, bottom = if (BuildConfig.STANDALONE) 16.dp else 104.dp),
                 ) {
                     item { header() }
-                    if (BuildConfig.STANDALONE) item { offlineControls() } else item {
+                    if (BuildConfig.STANDALONE) item {
+                        if (offlineArticle != null) {
+                            offlineControls()
+                        } else {
+                            CircularProgressIndicator(Modifier.padding(16.dp).size(24.dp))
+                        }
+                    } else item {
                         readableContentState.error?.let { error ->
                             ErrorView(errorMessage = error)
                         } ?: readableContentState.data?.let { readableMessage ->
@@ -200,7 +199,7 @@ fun ReadableContentScreen(
                     }
                 }
             }
-            ReaderToolbar(
+            if (!BuildConfig.STANDALONE) ReaderToolbar(
                 onTextSize = { textSizeStep = (textSizeStep + 1) % TextZoomSteps.size },
                 textSizeDescription = "Text size, ${TextZoomSteps[textSizeStep]} percent",
                 onShare = { context.shareText(bookmarkUrl) },
@@ -215,45 +214,56 @@ fun ReadableContentScreen(
 }
 
 @Composable
-private fun OfflineArticleControls(
-    article: OfflineArticleState,
-    onDownload: () -> Unit,
-    onRemove: () -> Unit,
+private fun StandaloneArticle(
+    html: String,
+    bookmarkId: Int,
+    isRtl: Boolean,
+    embeddedInPane: Boolean,
 ) {
-    var confirming by rememberSaveable { mutableStateOf(false) }
-    val queued = article.download == ArticleDownloadState.QUEUED
-    val downloading = article.download == ArticleDownloadState.DOWNLOADING
-    val failed = article.download == ArticleDownloadState.FAILED
-    val saved = article.html != null
-    Column(modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp)) {
-        Text(
-            text = when {
-                queued -> "Waiting for internet to download this article."
-                downloading -> "Downloading article…"
-                failed && saved -> "Could not refresh the article. The saved copy is still available."
-                failed -> "Could not download a readable article. You can try again or open the original."
-                saved -> "Available offline"
-                !article.canDownload -> "Offline downloads are available for public HTTPS pages."
-                else -> "Download a copy to read this article offline."
-            },
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        Row {
-            if (article.canDownload && !queued && !downloading) Button(onClick = onDownload) {
-                Text(if (failed) "Retry download" else if (saved) "Refresh copy" else "Download article")
+    val preferences = koinInject<SettingsPreferenceDataSource>()
+    val fontSize by preferences.readerFontSizeFlow.collectAsStateWithLifecycle(ReaderFontSize.STANDARD)
+    var progress by remember(bookmarkId, html) { mutableFloatStateOf(0f) }
+    Scaffold(
+        topBar = {
+            Box(
+                Modifier.windowInsetsPadding(
+                    if (embeddedInPane) WindowInsets(0) else WindowInsets.statusBars
+                )
+            ) {
+                LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier.fillMaxWidth().height(2.dp)
+                        .semantics { contentDescription = "Reading progress" },
+                    drawStopIndicator = {},
+                    gapSize = 0.dp,
+                )
             }
-            if (saved) TextButton(onClick = { confirming = true }) { Text("Remove copy") }
+        },
+        contentWindowInsets = if (embeddedInPane) WindowInsets(0) else ScaffoldDefaults.contentWindowInsets,
+        containerColor = MaterialTheme.colorScheme.surface,
+    ) { paddingValues ->
+        val viewport = Modifier.padding(paddingValues).fillMaxSize()
+        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q) {
+            key(bookmarkId, html) {
+                NativeArticleText(html, isRtl, fontSize.percent, viewport, onProgress = { progress = it })
+            }
+        } else {
+            key(bookmarkId, html) {
+                val readerHtml by produceState<String?>(null, html) {
+                    value = withContext(Dispatchers.Default) { prepareArticleForReading(html, forNativeText = false) }
+                }
+                readerHtml?.let {
+                    ArticleWebView(
+                        html = it,
+                        isRtl = isRtl,
+                        textZoom = fontSize.percent,
+                        modifier = viewport,
+                        onProgress = { progress = it },
+                    )
+                }
+            }
         }
     }
-    if (confirming) AlertDialog(
-        onDismissRequest = { confirming = false },
-        title = { Text("Remove the offline copy?") },
-        text = { Text("The bookmark will stay in your library.") },
-        confirmButton = {
-            TextButton(onClick = { confirming = false; onRemove() }) { Text("Remove") }
-        },
-        dismissButton = { TextButton(onClick = { confirming = false }) { Text("Cancel") } },
-    )
 }
 
 /** Back, in a tonal circle, and how far through the article the reader is. */
@@ -373,13 +383,13 @@ private fun ArticleWebView(
         modifier = modifier.fillMaxWidth().clipToBounds(),
         factory = { context ->
             ReaderWebView(context).apply {
-                if (BuildConfig.STANDALONE && Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q) {
-                    setLayerType(View.LAYER_TYPE_SOFTWARE, null)
-                }
-                setOnScrollChangeListener { _, _, _, _, _ ->
-                    reportProgress?.invoke(progress())
-                }
+                onProgressChanged = { reportProgress?.invoke(it) }
                 webViewClient = object : WebViewClient() {
+                    override fun onPageFinished(view: WebView, url: String?) {
+                        articleLoaded = true
+                        invalidate()
+                    }
+
                     override fun shouldOverrideUrlLoading(
                         view: WebView?,
                         request: WebResourceRequest?
@@ -406,6 +416,12 @@ private fun ArticleWebView(
                 settings.blockNetworkLoads = BuildConfig.STANDALONE
             }
         },
+        onRelease = { webView ->
+            webView.onProgressChanged = null
+            webView.webViewClient = WebViewClient()
+            webView.stopLoading()
+            webView.destroy()
+        },
         update = { webView ->
             webView.setBackgroundColor(colors.surface.toArgb())
             webView.settings.textZoom = textZoom
@@ -413,6 +429,7 @@ private fun ArticleWebView(
             // the reader back to the top.
             if (webView.tag != document) {
                 webView.tag = document
+                webView.articleLoaded = false
                 webView.loadDataWithBaseURL(null, document, "text/html", "UTF-8", null)
             }
         },
@@ -436,11 +453,18 @@ private fun readingProgress(state: LazyListState): Float {
 }
 
 private class ReaderWebView(context: Context) : WebView(context) {
-    fun progress(): Float {
-        val scrollable = computeVerticalScrollRange() - computeVerticalScrollExtent()
-        return if (scrollable > 0) {
-            (computeVerticalScrollOffset().toFloat() / scrollable).coerceIn(0f, 1f)
-        } else 0f
+    var onProgressChanged: ((Float) -> Unit)? = null
+    var articleLoaded = false
+
+    override fun onDraw(canvas: android.graphics.Canvas) {
+        super.onDraw(canvas)
+        if (BuildConfig.STANDALONE && articleLoaded && contentHeight > 0 && height > 0) {
+            onProgressChanged?.invoke(articleProgress(
+                offset = computeVerticalScrollOffset(),
+                scrollRange = computeVerticalScrollRange() - computeVerticalScrollExtent(),
+                barWidth = width,
+            ))
+        }
     }
 }
 
@@ -464,13 +488,21 @@ private fun readerCss(colors: ColorScheme, isRtl: Boolean): String = """
         line-height: 1.2;
         letter-spacing: -0.01em;
     }
-    .shiori-bookmark { margin-bottom: 24px; }
-    .shiori-bookmark h1 { margin-bottom: 0; }
-    .shiori-bookmark p { margin: 4px 0 0; font-size: 15px; color: ${colors.onSurfaceVariant.hex()}; }
     a { color: ${colors.primary.hex()}; text-decoration-thickness: 2px; }
     img, video { max-width: 100%; height: auto; border-radius: 16px; }
     figure { margin: 24px 0; }
     figcaption { font-family: sans-serif; font-size: 14px; color: ${colors.onSurfaceVariant.hex()}; }
+    ${if (BuildConfig.STANDALONE) """
+        main, article, section { display: block; }
+        img { display: block; margin: 0.8em auto; }
+        body { box-sizing: border-box; max-width: 46rem; margin-inline: auto; padding: 12px 20px; line-height: 1.5; }
+        p { margin: 0 0 0.9em; }
+        h1, h2, h3, h4, h5, h6 { font-family: inherit; font-weight: 700; line-height: 1.25; margin: 1em 0 0.35em; }
+        h1 { font-size: 1.5em; }
+        h2 { font-size: 1.35em; }
+        h3, h4, h5, h6 { font-size: 1.15em; }
+        blockquote { margin: 0.75em 0; }
+    """.trimIndent() else ""}
     blockquote {
         margin: 24px 0;
         padding: 16px 20px;

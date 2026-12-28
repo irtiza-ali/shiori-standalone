@@ -1,5 +1,6 @@
 package com.desarrollodroide.pagekeeper.ui.feed
 
+import com.desarrollodroide.pagekeeper.BuildConfig
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -42,6 +43,8 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.dp
 import androidx.paging.LoadState
+import androidx.paging.compose.itemContentType
+import androidx.paging.compose.itemKey
 import androidx.paging.compose.LazyPagingItems
 import com.desarrollodroide.data.helpers.BookmarkViewType
 import com.desarrollodroide.model.Bookmark
@@ -158,13 +161,8 @@ fun FeedContent(
             }
             items(
                 count = bookmarksPagingItems.itemCount,
-                key = { index ->
-                    // Including 'modified' in the key ensures that when a bookmark's 'modified' field changes,
-                    // Compose recognizes it as a new item and recomposes it. This updates the UI immediately
-                    // after data changes
-                    val bookmark = bookmarksPagingItems[index]
-                    if (bookmark != null) "${bookmark.id}_${bookmark.modified}" else "index_$index"
-                }
+                key = bookmarksPagingItems.itemKey { it.id },
+                contentType = bookmarksPagingItems.itemContentType { viewType },
             ) { index ->
                 val bookmark = bookmarksPagingItems[index]
                 if (bookmark != null) {
@@ -206,7 +204,7 @@ fun FeedContent(
                         item(span = StaggeredGridItemSpan.FullLine) {
                             ErrorMessage(
                                 modifier = Modifier.fillMaxWidth(),
-                                message = error.error.localizedMessage ?: "Unknown error",
+                                message = if (BuildConfig.STANDALONE) "Could not load bookmarks." else error.error.localizedMessage ?: "Could not load bookmarks.",
                                 onClickRetry = { retry() })
                         }
                     }
@@ -219,14 +217,14 @@ fun FeedContent(
                         val error = loadState.append as LoadState.Error
                         item(span = StaggeredGridItemSpan.FullLine) {
                             ErrorMessage(
-                                message = error.error.localizedMessage ?: "Unknown error",
+                                message = if (BuildConfig.STANDALONE) "Could not load more bookmarks." else error.error.localizedMessage ?: "Could not load more bookmarks.",
                                 onClickRetry = { retry() })
                         }
                     }
                 }
             }
             // Room for the floating toolbar, so the last card can scroll clear of it.
-            item(span = StaggeredGridItemSpan.FullLine) { Spacer(modifier = Modifier.height(104.dp)) }
+            item(span = StaggeredGridItemSpan.FullLine) { Spacer(modifier = Modifier.height(if (BuildConfig.STANDALONE) 84.dp else 104.dp)) }
         }
 
         // Whether the last movement was towards the top of the list. Kept in state rather than

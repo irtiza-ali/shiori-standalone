@@ -43,10 +43,6 @@ class ReadableContentViewModel(
         viewModelScope.launch { offlineArticles?.download(id) }
     }
 
-    fun removeArticle(id: Int) {
-        viewModelScope.launch { offlineArticles?.remove(id) }
-    }
-
     /**
      * Reads the preferences and then asks for the article, in that order, in one coroutine.
      *

@@ -52,7 +52,7 @@ fun ButtonsView(
             add(CardAction("Edit", rememberVectorPainter(Icons.Outlined.Edit)) { edit(getBookmark) })
         }
         add(CardAction("Share", rememberVectorPainter(Icons.Outlined.Share)) { actions.onClickShare(getBookmark) })
-        if (bookmark.hasEbook) {
+        if (!BuildConfig.STANDALONE && bookmark.hasEbook) {
             add(CardAction("Epub", painterResource(id = R.drawable.ic_book)) { actions.onClickEpub(getBookmark) })
         }
         val onClickSync = actions.onClickSync

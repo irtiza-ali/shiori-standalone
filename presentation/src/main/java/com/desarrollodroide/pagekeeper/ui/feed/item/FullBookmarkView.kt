@@ -2,6 +2,7 @@ package com.desarrollodroide.pagekeeper.ui.feed.item
 
 import com.desarrollodroide.pagekeeper.BuildConfig
 import com.desarrollodroide.pagekeeper.extensions.asLocalBookmarkDate
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -66,7 +68,7 @@ fun FullBookmarkView(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(8.dp)
-                .height(HeroImageHeight)
+                .height(if (BuildConfig.STANDALONE) 128.dp else HeroImageHeight)
                 .clip(MaterialTheme.shapes.large),
         ) {
             if (bookmark.imageURL.isEmpty()) {
@@ -88,6 +90,7 @@ fun FullBookmarkView(
             if (bookmark.hasArchive || (BuildConfig.STANDALONE && bookmark.hasContent)) {
                 ArchivedBadge(
                     label = if (BuildConfig.STANDALONE) "Offline copy" else "Archived",
+                    onClick = actions.onManageOfflineArticle,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(12.dp)
@@ -152,7 +155,7 @@ fun FullBookmarkView(
 
 /** "Archived", over the cover, when the server keeps an offline copy of the page. */
 @Composable
-private fun ArchivedBadge(label: String, modifier: Modifier = Modifier) {
+private fun ArchivedBadge(label: String, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
     Surface(
         modifier = modifier,
         shape = CircleShape,
@@ -160,7 +163,9 @@ private fun ArchivedBadge(label: String, modifier: Modifier = Modifier) {
         contentColor = MaterialTheme.colorScheme.onPrimary,
     ) {
         Row(
-            modifier = Modifier.padding(start = 8.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
+            modifier = Modifier
+                .then(if (onClick == null) Modifier else Modifier.clickable(role = Role.Button, onClick = onClick))
+                .padding(start = 8.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {

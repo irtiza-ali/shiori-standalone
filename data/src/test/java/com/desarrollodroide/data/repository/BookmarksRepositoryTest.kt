@@ -65,7 +65,7 @@ class BookmarksRepositoryTest {
         MockitoAnnotations.openMocks(this)
         kotlinx.coroutines.runBlocking { `when`(syncWorks.bookmarkIdsWithPendingChanges()).thenReturn(emptySet()) }
         `when`(tagDao.getAllTags()).thenReturn(flowOf(emptyList()))
-        bookmarksRepository = BookmarksRepositoryImpl(apiService, bookmarksDao, tagDao, bookmarkHtmlDao, errorHandler, syncWorks)
+        bookmarksRepository = BookmarksRepositoryImpl(lazyOf(apiService), bookmarksDao, tagDao, bookmarkHtmlDao, errorHandler, syncWorks)
     }
 
     @Test

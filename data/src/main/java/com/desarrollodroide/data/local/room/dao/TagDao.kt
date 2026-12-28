@@ -122,12 +122,6 @@ interface TagDao {
     @Query("UPDATE tags SET name = :name WHERE id = :tagId")
     suspend fun renameTagRow(tagId: Int, name: String)
 
-    @Transaction
-    @Query("""
-        SELECT DISTINCT t.* 
-        FROM tags t
-        LEFT JOIN bookmark_tag_cross_ref bt ON t.id = bt.tagId 
-        ORDER BY t.name
-    """)
+    @Query("SELECT * FROM tags ORDER BY name")
     fun observeAllTags(): Flow<List<TagEntity>>
 }

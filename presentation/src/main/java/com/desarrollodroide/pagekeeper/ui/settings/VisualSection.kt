@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.desarrollodroide.data.helpers.ThemeMode
+import com.desarrollodroide.pagekeeper.BuildConfig
 import kotlinx.coroutines.flow.MutableStateFlow
 
 @Composable
@@ -57,6 +58,7 @@ fun VisualSection(
             item = dynamicColorItem,
             switchState = dynamicColors
         )
+        if (BuildConfig.STANDALONE) ReaderFontSizeOption()
     }
 }
 

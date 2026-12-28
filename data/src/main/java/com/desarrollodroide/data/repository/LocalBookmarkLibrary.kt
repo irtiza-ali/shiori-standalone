@@ -12,7 +12,7 @@ import com.desarrollodroide.data.mapper.toDomainModel
 import com.desarrollodroide.data.mapper.toEntityModel
 import com.desarrollodroide.data.website.OfflineArticles
 import com.desarrollodroide.data.website.WebsiteMetadataQueue
-import com.desarrollodroide.data.website.isWebsiteUrl
+import com.desarrollodroide.data.website.websiteDownloadUrl
 import com.desarrollodroide.model.Bookmark
 import com.desarrollodroide.model.EditedField
 import com.desarrollodroide.model.Tag
@@ -84,18 +84,27 @@ class LocalBookmarkLibrary(
     }
 
     private suspend fun queueWebsiteWork(bookmark: BookmarkEntity) {
-        bookmark.metadataKey?.let { websiteQueue?.enqueue(bookmark.id, it) }
-        val downloader = offlineArticles ?: return
-        if (bookmark.url.toHttpUrlOrNull()?.let(::isWebsiteUrl) != true) return
-        try {
+        val articleQueued = try {
             if (preferences?.autoDownloadArticlesFlow?.first() == true) {
-                downloader.downloadWhenSaved(bookmark.id, bookmark.url)
+                offlineArticles?.downloadWhenSaved(bookmark.id, bookmark.url, bookmark.metadataKey) == true
+            } else {
+                false
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             // The bookmark is already saved. A background scheduling error should not fail it.
             Log.w("LocalBookmarkLibrary", "Could not queue an offline article", e)
+            false
+        }
+        if (!articleQueued) {
+            try {
+                bookmark.metadataKey?.let { websiteQueue?.enqueue(bookmark.id, it) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("LocalBookmarkLibrary", "Could not queue website details", e)
+            }
         }
     }
 
@@ -110,7 +119,7 @@ class LocalBookmarkLibrary(
     }
 
     private fun newMetadataKey(url: String): String? =
-        if (websiteQueue != null && url.toHttpUrlOrNull()?.let(::isWebsiteUrl) == true) {
+        if (websiteQueue != null && websiteDownloadUrl(url) != null) {
             UUID.randomUUID().toString()
         } else null
 

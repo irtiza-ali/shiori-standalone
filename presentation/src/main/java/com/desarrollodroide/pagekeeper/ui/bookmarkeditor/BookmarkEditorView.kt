@@ -1,5 +1,6 @@
 package com.desarrollodroide.pagekeeper.ui.bookmarkeditor
 
+import com.desarrollodroide.pagekeeper.ui.components.CompactScreenHeader
 import com.desarrollodroide.pagekeeper.BuildConfig
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,6 +14,8 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
@@ -166,6 +169,7 @@ fun BookmarkEditorView(
     }
 
     Scaffold(
+        modifier = Modifier.imePadding(),
         containerColor = MaterialTheme.colorScheme.surface,
         contentWindowInsets = windowInsets,
         topBar = {
@@ -185,7 +189,7 @@ fun BookmarkEditorView(
                     modifier = Modifier
                         .fillMaxWidth()
                         .windowInsetsPadding(WindowInsets.navigationBars)
-                        .padding(horizontal = 20.dp, vertical = 16.dp),
+                        .padding(horizontal = 16.dp, vertical = if (BuildConfig.STANDALONE) 8.dp else 16.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     // One button, full width. A Clear beside it took half the bar to offer
@@ -198,7 +202,7 @@ fun BookmarkEditorView(
                         modifier = Modifier
                             .widthIn(max = ContentMaxWidth)
                             .fillMaxWidth()
-                            .height(ActionButtonHeight),
+                            .heightIn(min = if (BuildConfig.STANDALONE) 48.dp else ActionButtonHeight),
                         shape = CircleShape,
                     ) {
                         Icon(
@@ -446,7 +450,7 @@ fun BookmarkEditorView(
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 20.dp),
-                    verticalArrangement = Arrangement.spacedBy(24.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (BuildConfig.STANDALONE) 16.dp else 24.dp),
                 ) {
                     linkSection()
                     if (!BuildConfig.STANDALONE) optionsSection()
@@ -469,6 +473,10 @@ private fun EditorHeader(
     onBackClick: () -> Unit,
     windowInsets: WindowInsets,
 ) {
+    if (BuildConfig.STANDALONE) {
+        CompactScreenHeader(title, onBackClick, windowInsets.only(WindowInsetsSides.Top))
+        return
+    }
     val decoration = MaterialShapes.Flower.toShape()
     val decorationColor = MaterialTheme.colorScheme.tertiaryContainer
     Surface(color = MaterialTheme.colorScheme.surface) {

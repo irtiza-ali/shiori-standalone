@@ -48,7 +48,11 @@ class StandaloneMigrationTest {
                 db.version = 7
             }
             val migrated = Room.databaseBuilder(context, BookmarksDatabase::class.java, file.absolutePath)
-                .addMigrations(BookmarksDatabase.MIGRATION_7_8, BookmarksDatabase.MIGRATION_8_9)
+                .addMigrations(
+                    BookmarksDatabase.MIGRATION_7_8,
+                    BookmarksDatabase.MIGRATION_8_9,
+                    BookmarksDatabase.MIGRATION_9_10,
+                )
                 .build()
             try {
                 val bookmark = requireNotNull(migrated.bookmarksDao().getBookmarkById(10))

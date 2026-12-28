@@ -8,6 +8,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.URI
@@ -15,7 +16,8 @@ import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneOffset
 import java.util.zip.ZipEntry
-import java.util.zip.ZipInputStream
+import java.util.zip.CRC32
+import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 
 enum class BookmarkFileFormat(val mimeType: String, val extension: String) {
@@ -53,19 +55,38 @@ internal object BookmarkFiles {
     private const val MAX_BOOKMARKS = 20_000
     private val payloadName = Regex("(articles|images)/[1-9][0-9]*\\.(html|img)")
 
-    fun read(input: InputStream): Pair<BookmarkFileFormat, PortableLibrary> =
+    fun read(
+        input: InputStream,
+        tempDirectory: File? = null,
+        checkActive: () -> Unit = {},
+    ): Pair<BookmarkFileFormat, PortableLibrary> =
         input.buffered().use { source ->
             source.mark(4)
             val signature = ByteArray(4)
-            val count = source.read(signature)
+            var count = 0
+            while (count < signature.size) {
+                val read = source.read(signature, count, signature.size - count)
+                if (read < 0) break
+                count += read
+            }
             source.reset()
             if (count == 4 && signature.contentEquals(byteArrayOf(80, 75, 3, 4))) {
-                BookmarkFileFormat.ZIP to readZip(source)
+                val temporary = File.createTempFile("shiori-import-", ".zip", tempDirectory)
+                try {
+                    // ZIP readers that only walk local entries can accept an interrupted export.
+                    // A seekable copy lets ZipFile require a complete directory before any restore.
+                    temporary.outputStream().buffered().use { output ->
+                        source.copyBounded(output, MAX_ARCHIVE + 8 * 1024 * 1024, checkActive)
+                    }
+                    BookmarkFileFormat.ZIP to readZip(temporary, checkActive)
+                } finally {
+                    temporary.delete()
+                }
             } else {
-                val bytes = source.readBounded(MAX_DOCUMENT)
+                val bytes = source.readBounded(MAX_DOCUMENT, checkActive)
                 val text = bytes.toString(Charsets.UTF_8).trimStart('\uFEFF', ' ', '\r', '\n', '\t')
                 when {
-                    text.startsWith("{") -> BookmarkFileFormat.JSON to readJson(text, emptyMap())
+                    text.startsWith("{") -> BookmarkFileFormat.JSON to readJson(text) { null }
                     text.startsWith("<") || signature.take(2).map { it.toInt() and 255 } in
                         listOf(listOf(255, 254), listOf(254, 255)) ->
                         BookmarkFileFormat.HTML to readHtml(bytes)
@@ -149,7 +170,7 @@ internal object BookmarkFiles {
         add("bookmarks", records)
     }.toString()
 
-    private fun readJson(text: String, payloads: Map<String, ByteArray>): PortableLibrary {
+    private fun readJson(text: String, payload: (String) -> ByteArray?): PortableLibrary {
         val root = parseObject(text)
         checkVersion(root)
         val rows = root.getAsJsonArray("bookmarks") ?: throw IllegalArgumentException("Missing bookmarks.")
@@ -159,11 +180,11 @@ internal object BookmarkFiles {
             val url = portableUrl(row.string("url"), allowUserInfo = true) ?: return@mapNotNull null
             val article = row.string("article").takeIf(String::isNotEmpty)?.let {
                 require(it.startsWith("articles/"))
-                requireNotNull(payloads[it]) { "An offline article is missing from this backup." }.toString(Charsets.UTF_8)
+                requireNotNull(payload(it)) { "An offline article is missing from this backup." }.toString(Charsets.UTF_8)
             }
             val image = row.string("image").takeIf(String::isNotEmpty)?.let {
                 require(it.startsWith("images/"))
-                requireNotNull(payloads[it]) { "An image is missing from this backup." }
+                requireNotNull(payload(it)) { "An image is missing from this backup." }
             }
             PortableBookmark(
                 url, row.string("title"), row.string("excerpt"), row.string("author"),
@@ -194,32 +215,42 @@ internal object BookmarkFiles {
         }
     }
 
-    private fun readZip(input: InputStream): PortableLibrary {
-        val files = mutableMapOf<String, ByteArray>()
-        var remaining = MAX_ARCHIVE
-        ZipInputStream(input).use { zip ->
-            while (true) {
-                val entry = zip.nextEntry ?: break
-                val name = entry.name
-                val limit = when {
-                    name in listOf("manifest.json", "bookmarks.json", "tags.json", "settings.json") -> MAX_DOCUMENT
-                    payloadName.matches(name) && name.startsWith("articles/") && name.endsWith(".html") -> MAX_ARTICLE
-                    payloadName.matches(name) && name.startsWith("images/") && name.endsWith(".img") -> MAX_IMAGE
-                    else -> throw IllegalArgumentException("The ZIP contains an unexpected file.")
-                }
-                require(name !in files && files.size < MAX_BOOKMARKS * 2 + 4) { "Invalid ZIP directory." }
-                val bytes = zip.readBounded(minOf(remaining, limit))
-                remaining -= bytes.size
-                files[name] = bytes
-                zip.closeEntry()
+    private fun readZip(file: File, checkActive: () -> Unit): PortableLibrary = ZipFile(file).use { zip ->
+        val files = mutableMapOf<String, ZipEntry>()
+        var remaining = MAX_ARCHIVE.toLong()
+        for (entry in zip.entries()) {
+            checkActive()
+            val name = entry.name
+            val limit = when {
+                name in listOf("manifest.json", "bookmarks.json", "tags.json", "settings.json") -> MAX_DOCUMENT
+                payloadName.matches(name) && name.startsWith("articles/") && name.endsWith(".html") -> MAX_ARTICLE
+                payloadName.matches(name) && name.startsWith("images/") && name.endsWith(".img") -> MAX_IMAGE
+                else -> throw IllegalArgumentException("The ZIP contains an unexpected file.")
             }
+            require(name !in files && files.size < MAX_BOOKMARKS * 2 + 4) { "Invalid ZIP directory." }
+            require(entry.size in 0..minOf(remaining, limit.toLong())) { "The backup exceeds the file size limit." }
+            remaining -= entry.size
+            files[name] = entry
         }
-        fun text(name: String) = requireNotNull(files[name]) { "The ZIP is missing $name." }.toString(Charsets.UTF_8)
+
+        fun readEntry(entry: ZipEntry): ByteArray {
+            val bytes = zip.getInputStream(entry).use { it.readBounded(entry.size.toInt(), checkActive) }
+            require(bytes.size.toLong() == entry.size && CRC32().apply { update(bytes) }.value == entry.crc) {
+                "The ZIP contains an incomplete or damaged entry."
+            }
+            return bytes
+        }
+
+        fun text(name: String) = readEntry(requireNotNull(files.remove(name)) {
+            "The ZIP is missing $name."
+        }).toString(Charsets.UTF_8)
         checkVersion(parseObject(text("manifest.json")))
-        return readJson(text("bookmarks.json"), files).copy(
-            tags = JsonParser.parseString(text("tags.json")).asJsonArray.map { it.asString },
-            settings = parseObject(text("settings.json")),
-        )
+        val tags = JsonParser.parseString(text("tags.json")).asJsonArray.map { it.asString }
+        val settings = parseObject(text("settings.json"))
+        val library = readJson(text("bookmarks.json")) { name -> files.remove(name)?.let(::readEntry) }
+        // Even entries for links skipped by the importer must be intact.
+        files.values.forEach { readEntry(it) }
+        library.copy(tags = tags, settings = settings)
     }
 
     private fun checkVersion(root: JsonObject) {
@@ -258,13 +289,18 @@ internal fun JsonObject.string(key: String) = get(key)?.takeUnless { it.isJsonNu
 private fun JsonObject.strings(key: String) = getAsJsonArray(key)?.map { it.asString }.orEmpty()
 private fun jsonStrings(values: List<String>) = JsonArray().apply { values.forEach { add(it) } }
 
-private fun InputStream.readBounded(limit: Int): ByteArray {
-    val result = ByteArrayOutputStream()
+private fun InputStream.readBounded(limit: Int, checkActive: () -> Unit): ByteArray =
+    ByteArrayOutputStream().also { copyBounded(it, limit, checkActive) }.toByteArray()
+
+private fun InputStream.copyBounded(output: OutputStream, limit: Int, checkActive: () -> Unit) {
+    var remaining = limit
     val buffer = ByteArray(8192)
     while (true) {
+        checkActive()
         val length = read(buffer)
-        if (length == -1) return result.toByteArray()
-        require(length <= limit - result.size()) { "The backup exceeds the file size limit." }
-        result.write(buffer, 0, length)
+        if (length == -1) return
+        require(length <= remaining) { "The backup exceeds the file size limit." }
+        output.write(buffer, 0, length)
+        remaining -= length
     }
 }

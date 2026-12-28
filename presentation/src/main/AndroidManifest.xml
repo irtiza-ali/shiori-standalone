@@ -30,6 +30,7 @@
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.Shiori"
             tools:ignore="DiscouragedApi">
             <intent-filter>
@@ -50,6 +51,7 @@
         -->
         <activity android:name=".ui.bookmarkeditor.BookmarkEditorActivity"
             android:label="@string/share_target_name"
+            android:windowSoftInputMode="adjustResize"
             android:exported="true"
             android:taskAffinity="${applicationId}.share"
             tools:ignore="DiscouragedApi">

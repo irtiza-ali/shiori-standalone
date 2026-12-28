@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
@@ -118,7 +119,7 @@ fun SmallBookmarkView(
             BookmarkOverflowMenu(
                 getBookmark = getBookmark,
                 actions = actions,
-                hasEbook = bookmark.hasEbook,
+                hasEbook = !BuildConfig.STANDALONE && bookmark.hasEbook,
                 onClickSync = actions.onClickSync.takeUnless { !BuildConfig.STANDALONE && bookmark.id.isTimestampId() },
             )
         }
@@ -185,6 +186,16 @@ private fun BookmarkOverflowMenu(
                         onClickSync(getBookmark)
                     },
                     leadingIcon = { Icon(Icons.Outlined.CloudUpload, contentDescription = null) }
+                )
+            }
+            actions.onManageOfflineArticle?.let { manage ->
+                DropdownMenuItem(
+                    text = { Text("Offline article") },
+                    onClick = {
+                        expanded.value = false
+                        manage()
+                    },
+                    leadingIcon = { Icon(Icons.Outlined.Archive, contentDescription = null) }
                 )
             }
             // Last and in the error colour, as on the full card: the one item that can't be undone.

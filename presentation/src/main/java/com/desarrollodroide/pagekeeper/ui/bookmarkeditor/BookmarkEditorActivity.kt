@@ -49,9 +49,9 @@ class BookmarkEditorActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         val mode = intent.getStringExtra(EXTRA_MODE)
-        if (mode == BookmarkEditorType.ADD_MANUALLY.name) {
+        if (!BuildConfig.STANDALONE && mode == BookmarkEditorType.ADD_MANUALLY.name) {
             lifecycleScope.launch {
-                if (!BuildConfig.STANDALONE && !bookmarkViewModel.canAddBookmarks()) return@launch refuseToAdd()
+                if (!bookmarkViewModel.canAddBookmarks()) return@launch refuseToAdd()
                 bookmarkViewModel.awaitDefaults()
                 setupBookmarkEditor(BookmarkEditorType.ADD_MANUALLY, "", "")
             }

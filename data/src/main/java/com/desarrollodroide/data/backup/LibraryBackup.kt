@@ -2,6 +2,7 @@ package com.desarrollodroide.data.backup
 
 import androidx.room.withTransaction
 import com.desarrollodroide.data.helpers.ThemeMode
+import com.desarrollodroide.data.local.preferences.ReaderFontSize
 import com.desarrollodroide.data.local.preferences.SettingsPreferenceDataSource
 import com.desarrollodroide.data.local.room.database.BookmarksDatabase
 import com.desarrollodroide.data.local.room.entity.BookmarkEntity
@@ -72,7 +73,10 @@ class LibraryBackup(
 
     suspend fun prepare(openInput: () -> InputStream): PreparedBookmarkImport =
         withContext(Dispatchers.IO) {
-            val (format, library) = openInput().use(BookmarkFiles::read)
+            val context = coroutineContext
+            val (format, library) = openInput().use { input ->
+                BookmarkFiles.read(input, cacheDir) { context.ensureActive() }
+            }
             require(library.bookmarks.isNotEmpty() || library.skipped == 0) { "No supported links were found." }
             library.settings?.let { BackupSettings.parse(it) }
             val cleaned = library.bookmarks.map { bookmark ->
@@ -120,7 +124,11 @@ class LibraryBackup(
                         val incomingTags = incoming.tags.filter(String::isNotBlank).map { resolve(it) }
                         val allTags = (local?.tags.orEmpty() + incomingTags).distinctBy { it.id }
                         val id = local?.id ?: Math.incrementExact(lastId).also { lastId = it }
-                        val article = incoming.article?.takeUnless { local?.hasContent == true }
+                        val existingArticle = if (local != null && incoming.article != null) {
+                            articles.getBookmarkHtml(local.id)
+                                ?.takeIf { it.url == local.url && it.readableContentHtml.isNotBlank() }
+                        } else null
+                        val article = incoming.article?.takeUnless { existingArticle != null }
                         val image = if (local?.imageURL.isNullOrEmpty()) incoming.image?.let(::restoreImage) else null
                         val now = serverTimestampNow()
                         val row = (local ?: BookmarkEntity(
@@ -137,7 +145,7 @@ class LibraryBackup(
                             author = local?.author?.takeIf(String::isNotBlank) ?: incoming.author,
                             tags = allTags,
                             imageURL = image ?: local?.imageURL.orEmpty(),
-                            hasContent = article != null || local?.hasContent == true,
+                            hasContent = article != null || existingArticle != null || local?.hasContent == true,
                             articleRequestKey = if (article == null) local?.articleRequestKey else null,
                         )
                         bookmarks.insertPageWithTags(listOf(row))
@@ -201,6 +209,7 @@ class LibraryBackup(
         addProperty("twoPane", preferences.useTwoPaneLayoutFlow.first())
         addProperty("autoAdd", preferences.autoAddBookmarkFlow.first())
         addProperty("autoDownloadArticles", preferences.autoDownloadArticlesFlow.first())
+        addProperty("readerFontSize", preferences.readerFontSizeFlow.first().name)
         addProperty("hiddenTag", preferences.hideTagFlow.first()?.name)
     }
 
@@ -213,6 +222,7 @@ class LibraryBackup(
         settings?.twoPane?.let { preferences.setUseTwoPaneLayout(it) }
         settings?.autoAdd?.let { preferences.setAutoAddBookmark(it) }
         settings?.autoDownloadArticles?.let { preferences.setAutoDownloadArticles(it) }
+        settings?.readerFontSize?.let { preferences.setReaderFontSize(it) }
     }
 }
 
@@ -223,6 +233,7 @@ private data class BackupSettings(
     val twoPane: Boolean?,
     val autoAdd: Boolean?,
     val autoDownloadArticles: Boolean?,
+    val readerFontSize: ReaderFontSize?,
     val hiddenTag: String?,
 ) {
     companion object {
@@ -235,6 +246,7 @@ private data class BackupSettings(
                 source.string("theme").takeIf(String::isNotEmpty)?.let(ThemeMode::valueOf),
                 boolean("dynamicColors"), boolean("compactView"), boolean("twoPane"), boolean("autoAdd"),
                 boolean("autoDownloadArticles"),
+                ReaderFontSize.fromStoredName(source.string("readerFontSize")),
                 source.string("hiddenTag").takeIf(String::isNotBlank),
             )
         }

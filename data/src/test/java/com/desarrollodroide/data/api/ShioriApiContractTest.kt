@@ -240,7 +240,7 @@ class ShioriApiContractTest {
         )
 
         com.desarrollodroide.data.repository.BookmarksRepositoryImpl(
-            apiService = api,
+            apiService = lazyOf(api),
             bookmarksDao = org.mockito.Mockito.mock(com.desarrollodroide.data.local.room.dao.BookmarksDao::class.java),
             tagDao = org.mockito.Mockito.mock(com.desarrollodroide.data.local.room.dao.TagDao::class.java),
             bookmarkHtmlDao = org.mockito.Mockito.mock(com.desarrollodroide.data.local.room.dao.BookmarkHtmlDao::class.java),

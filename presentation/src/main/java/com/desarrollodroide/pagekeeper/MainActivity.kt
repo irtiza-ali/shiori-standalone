@@ -1,6 +1,5 @@
 package com.desarrollodroide.pagekeeper
 
-import android.content.Context
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -18,7 +17,6 @@ import org.koin.android.ext.android.inject
 import com.desarrollodroide.pagekeeper.extensions.shareEpubFile
 import com.desarrollodroide.pagekeeper.extensions.shareText
 import com.desarrollodroide.pagekeeper.ui.bookmarkeditor.BookmarkEditorActivity
-import java.util.Locale
 
 class MainActivity : ComponentActivity() {
 
@@ -33,7 +31,6 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
-        //val context = this.updateLocale(Locale("iw"))
         setContent {
             ComposeSetup(themeManager = themeManager) {
                 Surface(
@@ -54,7 +51,9 @@ class MainActivity : ComponentActivity() {
                             shareText(it)
                         },
                         onAddManuallyClick = {
-                            startActivity(BookmarkEditorActivity.createManualIntent(this))
+                            if (!BuildConfig.STANDALONE) {
+                                startActivity(BookmarkEditorActivity.createManualIntent(this))
+                            }
                         }
                     )
                 }
@@ -62,18 +61,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onResume() {
-        super.onResume()
-        // TODO: sync when endpoint is available
-    }
-}
-
-fun Context.updateLocale(locale: Locale): Context {
-    Locale.setDefault(locale)
-    val resources = this.resources
-    val config = resources.configuration
-    config.setLocale(locale)
-    return this.createConfigurationContext(config)
 }
 
 

@@ -1,5 +1,6 @@
 package com.desarrollodroide.pagekeeper.ui.settings
 
+import com.desarrollodroide.pagekeeper.ui.components.CompactScreenHeader
 import androidx.compose.ui.text.style.TextAlign
 import com.desarrollodroide.pagekeeper.ui.components.DialogDismissButton
 import com.desarrollodroide.pagekeeper.ui.components.DialogConfirmButton
@@ -148,7 +149,9 @@ fun SettingsScreen(
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
     Scaffold(
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        // The fixed standalone header has no collapse range. Give the list the entire gesture.
+        modifier = if (BuildConfig.STANDALONE) Modifier
+        else Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             SettingsHeader(onBack = onBack, scrollBehavior = scrollBehavior)
         },
@@ -289,7 +292,7 @@ fun SettingsContent(
             .widthIn(max = ContentMaxWidth)
             .fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(28.dp),
+        verticalArrangement = Arrangement.spacedBy(if (BuildConfig.STANDALONE) 16.dp else 28.dp),
     ) {
         // The account first: which server this is, and the way out. Then the app's own settings,
         // most used first, and the small print last.
@@ -465,6 +468,10 @@ private fun SettingsHeader(
     onBack: () -> Unit,
     scrollBehavior: TopAppBarScrollBehavior,
 ) {
+    if (BuildConfig.STANDALONE) {
+        CompactScreenHeader(title = "Settings", onBack = onBack)
+        return
+    }
     val state = scrollBehavior.state
     val density = LocalDensity.current
     val expandedHeightPx = with(density) { SettingsTitleHeight.toPx() }

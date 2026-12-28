@@ -1,5 +1,7 @@
 package com.desarrollodroide.pagekeeper.ui.feed
 
+import com.desarrollodroide.pagekeeper.BuildConfig
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.animation.slideOutVertically
@@ -125,7 +127,7 @@ fun TopBar(
                 // A large shape bleeding off the top corner, behind the count. Drawn rather than
                 // laid out, so it takes no space, and it fades as the count collapses.
                 .drawBehind {
-                    if (!showTitle) return@drawBehind
+                    if (!showTitle || BuildConfig.STANDALONE) return@drawBehind
                     val side = DecorationSize.toPx()
                     val outline = decoration.createOutline(Size(side, side), layoutDirection, this)
                     translate(
@@ -217,7 +219,7 @@ private fun CollapsingLibraryHero(
     scrollBehavior: TopAppBarScrollBehavior?,
 ) {
     val density = LocalDensity.current
-    val expandedHeightPx = with(density) { HeroHeight.toPx() }
+    val expandedHeightPx = with(density) { (if (BuildConfig.STANDALONE) 48.dp else HeroHeight).toPx() }
     val state = scrollBehavior?.state
     if (state != null) {
         SideEffect {
@@ -235,6 +237,37 @@ private fun CollapsingLibraryHero(
             .height(visibleHeight)
             .clipToBounds(),
     ) {
+        if (BuildConfig.STANDALONE) {
+            Row(
+                Modifier.align(Alignment.BottomStart).fillMaxWidth()
+                    .wrapContentHeight(align = Alignment.Bottom, unbounded = true)
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .graphicsLayer { alpha = 1f - (state?.collapsedFraction ?: 0f) },
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = when (narrowing.overline) {
+                        "YOUR LIBRARY" -> "Library"
+                        "SEARCH" -> "Search results"
+                        "HIDDEN TAG" -> "Hidden tag"
+                        else -> "Filtered bookmarks"
+                    },
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                bookmarkCount?.let {
+                    Text(
+                        text = "${NumberFormat.getIntegerInstance().format(it)} ${if (it == 1) "bookmark" else "bookmarks"}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            return@Box
+        }
         Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
@@ -319,7 +352,7 @@ private fun SearchField(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .height(56.dp),
+            .heightIn(min = if (BuildConfig.STANDALONE) 52.dp else 56.dp),
         shape = RoundedCornerShape(28.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
@@ -338,6 +371,7 @@ private fun SearchField(
                 onValueChange = onSearchQueryChange,
                 modifier = Modifier
                     .weight(1f)
+                    .heightIn(min = 48.dp)
                     .padding(start = 4.dp)
                     .semantics { contentDescription = "Search bookmarks" },
                 singleLine = true,
@@ -349,16 +383,18 @@ private fun SearchField(
                 // The results are already on screen, so Search only has to put the keyboard away.
                 keyboardActions = KeyboardActions(onSearch = { keyboardController?.hide() }),
                 decorationBox = { innerTextField ->
-                    if (searchQuery.isEmpty()) {
-                        Text(
-                            text = "Search bookmarks",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                    Box(contentAlignment = Alignment.CenterStart) {
+                        if (searchQuery.isEmpty()) {
+                            Text(
+                                text = "Search bookmarks",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        innerTextField()
                     }
-                    innerTextField()
                 },
             )
             AnimatedVisibility(visible = searchQuery.isNotEmpty()) {

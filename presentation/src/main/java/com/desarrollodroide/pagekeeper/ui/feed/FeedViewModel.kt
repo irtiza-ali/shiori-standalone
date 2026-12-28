@@ -65,7 +65,7 @@ class FeedViewModel(
     private val getLocalPagingBookmarksUseCase: GetLocalPagingBookmarksUseCase,
     private val deleteBookmarkUseCase: DeleteBookmarkUseCase,
     private val updateBookmarkCacheUseCase: UpdateBookmarkCacheUseCase,
-    private val downloadFileUseCase: DownloadFileUseCase,
+    private val downloadFileUseCase: DownloadFileUseCase?,
     private val getAllRemoteBookmarksUseCase: GetAllRemoteBookmarksUseCase,
     private val deleteLocalBookmarkUseCase: DeleteLocalBookmarkUseCase,
     private val syncManager: SyncWorks,
@@ -443,7 +443,7 @@ class FeedViewModel(
         tagsJob =  viewModelScope.launch {
             getTagsUseCase.invoke(
                 serverUrl = _serverUrl.value,
-                token = settingsPreferenceDataSource.getToken(),
+                token = if (localLibrary == null) settingsPreferenceDataSource.getToken() else "",
             )
                 .distinctUntilChanged()
                 .collect() { result ->
@@ -740,12 +740,13 @@ class FeedViewModel(
     fun downloadFile(
         bookmark: Bookmark,
     ) {
+        val downloadFile = downloadFileUseCase ?: return
         viewModelScope.launch(Dispatchers.IO) {
             val sessionId = settingsPreferenceDataSource.getSession()
             _downloadUiState.value = UiState(isLoading = true)
             try {
                 val downloadedFile =
-                    downloadFileUseCase.execute(getEpubUrl(bookmark), bookmark.title, sessionId)
+                    downloadFile.execute(getEpubUrl(bookmark), bookmark.title, sessionId)
                 _downloadUiState.value = UiState(data = downloadedFile)
                 showEpubOptionsDialog.value = true
             } catch (e: Exception) {

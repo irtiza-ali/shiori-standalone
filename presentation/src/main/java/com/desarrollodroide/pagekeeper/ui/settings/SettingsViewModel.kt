@@ -39,15 +39,15 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 class SettingsViewModel(
-    private val sendLogoutUseCase: SendLogoutUseCase,
+    private val sendLogoutUseCase: SendLogoutUseCase?,
     private val bookmarksRepository: BookmarksRepository,
     private val settingsPreferenceDataSource: SettingsPreferenceDataSource,
     private val themeManager: ThemeManager,
     private val getTagsUseCase: GetTagsUseCase,
     private val imageLoader: ImageLoader,
     private val syncWorks: SyncWorks,
-    private val networkLogger: NetworkLoggerInterceptor,
-    private val changeServerUrlUseCase: ChangeServerUrlUseCase,
+    private val networkLogger: NetworkLoggerInterceptor?,
+    private val changeServerUrlUseCase: ChangeServerUrlUseCase?,
     private val savedStateHandle: SavedStateHandle = SavedStateHandle(),
     ) : ViewModel() {
 
@@ -173,8 +173,9 @@ class SettingsViewModel(
     }
 
     fun logout() {
+        val sendLogout = sendLogoutUseCase ?: return
         viewModelScope.launch {
-            sendLogoutUseCase(
+            sendLogout(
                 serverUrl = settingsPreferenceDataSource.getUrl(),
                 xSession = settingsPreferenceDataSource.getSession()
             ).collect { result ->
@@ -212,7 +213,7 @@ class SettingsViewModel(
         updateCacheSize()
         // The network log keeps the last responses, bookmark titles and urls included, for the life
         // of the process: the next account to sign in could read the previous one's library in it.
-        networkLogger.clearLogs()
+        networkLogger?.clearLogs()
     }
 
     private fun loadSettings() {
@@ -234,8 +235,8 @@ class SettingsViewModel(
             // server cannot be reached, the tags already stored on the device are enough.
             var storedTags: List<Tag>? = null
             getTagsUseCase.invoke(
-                serverUrl = settingsPreferenceDataSource.getUrl(),
-                token = settingsPreferenceDataSource.getToken(),
+                serverUrl = if (sendLogoutUseCase == null) "" else settingsPreferenceDataSource.getUrl(),
+                token = if (sendLogoutUseCase == null) "" else settingsPreferenceDataSource.getToken(),
             )
                 .distinctUntilChanged()
                 .collect { result ->
@@ -302,9 +303,10 @@ class SettingsViewModel(
 
     /** Issue #64: a new address for the same server, without logging out and losing the queue. */
     fun changeServerUrl(url: String) {
+        val changeServer = changeServerUrlUseCase ?: return
         viewModelScope.launch {
             _serverChange.value = ServerChange.Checking
-            _serverChange.value = when (val check = changeServerUrlUseCase(url)) {
+            _serverChange.value = when (val check = changeServer(url)) {
                 SessionCheck.Accepted -> {
                     _serverUrl.value = settingsPreferenceDataSource.getUrl()
                     ServerChange.Done

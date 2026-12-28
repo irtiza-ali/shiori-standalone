@@ -2,6 +2,7 @@ package com.desarrollodroide.pagekeeper.ui.feed.item
 
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
@@ -42,26 +43,29 @@ fun BookmarkImageView(
         // A new token has to start the request again, and Coil does not count a request's headers as
         // a change: a picture refused with the old session stayed blank with the new one. Those
         // already loaded come back from memory.
+        val request = remember(context, imageUrl, token, loadAsThumbnail) {
+            ImageRequest.Builder(context)
+                .data(imageUrl)
+                .bitmapConfig(Bitmap.Config.ARGB_8888)
+                // No size() call for the full size case on purpose. It used to ask for
+                // Size.ORIGINAL, which decodes at the image's intrinsic resolution however large
+                // that is, while the view only ever showed a couple of hundred dp of it. A big
+                // server thumbnail decoded to a 164MB bitmap and Canvas refused to draw it:
+                //   RuntimeException: Canvas: trying to draw too large bitmap
+                // Leaving it unset lets Coil measure the target and downsample to it.
+                .apply {
+                    if (loadAsThumbnail) {
+                        size(Size(THUMBNAIL_PX, THUMBNAIL_PX))
+                    }
+                }
+                .httpHeaders(
+                    NetworkHeaders.Builder().add("Authorization", "Bearer $token").build()
+                )
+                .build()
+        }
         key(token) {
             AsyncImage(
-                model = ImageRequest.Builder(context)
-                    .data(imageUrl)
-                    .bitmapConfig(Bitmap.Config.ARGB_8888)
-                    // No size() call for the full size case on purpose. It used to ask for
-                    // Size.ORIGINAL, which decodes at the image's intrinsic resolution however large
-                    // that is, while the view only ever showed a couple of hundred dp of it. A big
-                    // server thumbnail decoded to a 164MB bitmap and Canvas refused to draw it:
-                    //   RuntimeException: Canvas: trying to draw too large bitmap
-                    // Leaving it unset lets Coil measure the target and downsample to it.
-                    .apply {
-                        if (loadAsThumbnail) {
-                            size(Size(THUMBNAIL_PX, THUMBNAIL_PX))
-                        }
-                    }
-                    .httpHeaders(
-                        NetworkHeaders.Builder().add("Authorization", "Bearer $token").build()
-                    )
-                    .build(),
+                model = request,
                 contentDescription = "Bookmark image",
                 imageLoader = imageLoader,
                 // Sizing belongs to the caller. The view used to append heightIn + fillMaxWidth,

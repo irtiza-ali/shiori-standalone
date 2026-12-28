@@ -1,5 +1,9 @@
 package com.desarrollodroide.pagekeeper.ui.feed
 
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.ui.platform.LocalDensity
 import com.desarrollodroide.pagekeeper.BuildConfig
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.outlined.Sell
@@ -191,6 +195,7 @@ fun FeedRoute(
     // gets the editor's own two column layout on a short window, which a 620dp pane is too
     // narrow to trigger and too short to do without.
     val editingBookmark = feedViewModel.bookmarkSelected.value
+    val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val editorOpen = editingBookmark != null && feedViewModel.showBookmarkEditorScreen.value
     val openSyncSheet: () -> Unit = {
         coroutineScope.launch {
@@ -277,7 +282,7 @@ fun FeedRoute(
         },
     ) { paddingValues ->
         Box(
-            modifier = Modifier.padding(paddingValues)
+            modifier = Modifier.padding(paddingValues).consumeWindowInsets(paddingValues).imePadding()
         ) {
           // Handed to the list itself rather than set on the scaffold. On the scaffold it came
           // after pull to refresh in the scroll chain, so at the top of the list a pull down was
@@ -343,7 +348,7 @@ fun FeedRoute(
     }
     // Over the scaffold rather than in its button slot, which is only as big as the bar: see
     // libraryToolbar. Under the editor, which covers the feed and its tools alike.
-    if (!twoPanes) {
+    if (!twoPanes && !keyboardVisible) {
         libraryToolbar(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp)
     }
     // Over the scaffold, not inside its content. Inside, hiding the feed's app bar

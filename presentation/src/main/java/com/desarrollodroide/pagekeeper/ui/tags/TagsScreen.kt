@@ -1,5 +1,7 @@
 package com.desarrollodroide.pagekeeper.ui.tags
 
+import com.desarrollodroide.pagekeeper.BuildConfig
+import com.desarrollodroide.pagekeeper.ui.components.CompactScreenHeader
 import androidx.compose.material.icons.outlined.NewLabel
 import com.desarrollodroide.pagekeeper.ui.components.DialogTone
 import androidx.activity.compose.BackHandler
@@ -148,7 +150,9 @@ fun TagsScreen(
     }
 
     Scaffold(
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        // The fixed standalone header has no collapse range. Give the list the entire gesture.
+        modifier = if (BuildConfig.STANDALONE) Modifier
+        else Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             TagsHeader(
                 tagCount = tags.size,
@@ -264,6 +268,22 @@ private fun TagsHeader(
     onBack: () -> Unit,
     scrollBehavior: TopAppBarScrollBehavior,
 ) {
+    if (BuildConfig.STANDALONE) {
+        Column {
+            CompactScreenHeader(title = "Tags", onBack = onBack)
+            if (showSearch) {
+                Box(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp)) {
+                    TagSearchField(
+                        query = query,
+                        onQueryChange = onQueryChange,
+                        tagCount = tagCount,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    )
+                }
+            }
+        }
+        return
+    }
     val collapsedFraction = scrollBehavior.state.collapsedFraction
     val decoration = MaterialShapes.Flower.toShape()
     val decorationColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.14f)
@@ -708,7 +728,7 @@ private fun TagRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 72.dp)
+            .heightIn(min = if (BuildConfig.STANDALONE) 60.dp else 72.dp)
             .clip(shape)
             .background(rowColor)
             .then(
@@ -821,7 +841,8 @@ private fun TagsLoadError(modifier: Modifier = Modifier, onRetry: () -> Unit) {
             textAlign = TextAlign.Center,
         )
         Text(
-            text = "The server could not be reached or refused the request.",
+            text = if (BuildConfig.STANDALONE) "Try loading your tags again."
+            else "The server could not be reached or refused the request.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -842,7 +863,7 @@ private fun EmptyTags(modifier: Modifier = Modifier) {
     ) {
         Box(
             modifier = Modifier
-                .size(96.dp)
+                .size(if (BuildConfig.STANDALONE) 48.dp else 96.dp)
                 .clip(MaterialShapes.Clover4Leaf.toShape())
                 .background(MaterialTheme.colorScheme.secondaryContainer),
             contentAlignment = Alignment.Center,
@@ -851,7 +872,7 @@ private fun EmptyTags(modifier: Modifier = Modifier) {
                 imageVector = Icons.Outlined.Sell,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier.size(36.dp),
+                modifier = Modifier.size(if (BuildConfig.STANDALONE) 24.dp else 36.dp),
             )
         }
         Text(

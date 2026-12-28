@@ -30,15 +30,20 @@ while ignoring the fragment. You can still save links that Shiori cannot fetch.
 
 Shiori queues an offline article automatically when you save a public HTTPS
 bookmark (including from Android's share menu) or change its URL. The bookmark
-is saved immediately, and the download waits for a connection. Change this
+is saved immediately, and the download waits for a connection. Shiori reuses
+the article response for bookmark details and retries temporary failures with
+increasing delays. A failed refresh keeps the previous offline copy. Change this
 behavior under **Settings → Defaults → Download articles automatically**.
 
 For bookmarks already in your library, open the bookmark and choose
-**Download article**. Once it shows **Available offline**, you can read the
-saved text and any embedded images without a connection. The title scrolls
-with the article. Use **Refresh copy** or **Remove copy** in the reader, or
-clear all copies under **Settings → Data**. Some sites need a login or
-JavaScript to display their text. Use **Original** when Shiori cannot extract
+**Download article**. Once the copy is saved, the reader shows the article text
+and a thin reading progress bar. Use Android’s Back gesture or button to return
+to the library.
+
+To refresh or remove a saved copy, tap **Offline copy** on its bookmark card,
+or choose **Offline article** from the bookmark’s menu in compact view. You can
+also clear all copies under **Settings → Data**. Some sites need a login or
+JavaScript to display their text. Use **Open original** if Shiori cannot extract
 a readable copy.
 
 ## Back up or import your library
@@ -49,7 +54,7 @@ Use **Settings → Backup and import** to move your library between devices.
   or Shiori's `shiori export bookmarks.html` command. Imported browser folders
   become tags. HTML carries bookmark links, titles, dates, descriptions, and tags.
 - Export JSON for portable bookmark metadata and tags.
-- Export a full ZIP to include offline articles, embedded article images, available
+- Export a full ZIP to include offline articles, previously saved article images, available
   bookmark thumbnails, tags, and portable standalone settings. Store the ZIP
   somewhere you can access from the new device.
 
@@ -73,9 +78,17 @@ The optimized APK is in `presentation/build/outputs/apk/standalone/minified/`.
 It uses the debug signing key and can update a debug build signed with the same
 key.
 
+The [release candidate notes](docs/release-candidate.md) list the test build,
+the compatibility matrix, and the checks required before a stable release.
+
 ```sh
 ./gradlew :presentation:testStandaloneDebugUnitTest :data:testDebugUnitTest
+python3 data/src/test/python/test_standalone_integrity.py
 ```
+
+The host SQLite suite checks upgrade SQL and recovery after a writer exits abruptly.
+Run `./gradlew :data:connectedDebugAndroidTest` on a test device to exercise Room,
+WorkManager, and library backup and restore on Android.
 
 ### Build a signed release
 

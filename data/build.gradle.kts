@@ -60,8 +60,11 @@ dependencies {
     implementation(project(":model"))
     implementation(project(":common"))
 
-    // Retrofit for HTTP requests and networking
-    implementation (libs.bundles.retrofit) // Retrofit with logging, Gson, and scalar converters for REST API communication.
+    implementation(libs.retrofit2.retrofit)
+    implementation(libs.gson)
+    implementation(libs.okhttp3.client)
+    testImplementation(libs.retrofit2.converter.gson)
+    testImplementation(libs.retrofit2.converter.scalars)
 
     // Koin for dependency injection, specifically tailored for use with Jetpack Compose
     implementation (libs.koin.androidx.compose) // Koin library for dependency injection within Android Compose applications.
