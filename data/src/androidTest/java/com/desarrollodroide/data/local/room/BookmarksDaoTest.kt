@@ -87,6 +87,30 @@ class BookmarksDaoTest {
         }
     }
 
+    @Test
+    fun removingSelectedTagsPreservesOtherTagsAndBookmarkData() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(
+            InstrumentationRegistry.getInstrumentation().targetContext, BookmarksDatabase::class.java,
+        ).build()
+        try {
+            val dao = db.bookmarksDao()
+            val reading = TagEntity(1, "Reading", 0)
+            val science = TagEntity(2, "Science", 0)
+            val article = bookmark(1).copy(hasContent = true, wordCount = 100, readingProgress = 0.5f)
+            db.tagDao().insertAllTags(listOf(reading, science))
+            dao.insertPageWithTags(listOf(
+                BookmarkWithTags(article, listOf(reading, science)),
+                BookmarkWithTags(bookmark(2), listOf(reading)),
+            ))
+            dao.removeBookmarkTagLinks(listOf(1), reading.id)
+            assertEquals(article, dao.getBookmarkById(1))
+            assertEquals(listOf(science.id), dao.getBookmarkWithTags(1)?.tags?.map { it.id })
+            assertEquals(listOf(reading.id), dao.getBookmarkWithTags(2)?.tags?.map { it.id })
+        } finally {
+            db.close()
+        }
+    }
+
     private fun bookmark(id: Int) = BookmarkEntity(
         id = id, url = "https://example.com/story/$id", title = "Story $id", excerpt = "",
         author = "", createdAt = "", modified = "", imageURL = "", hasContent = false,

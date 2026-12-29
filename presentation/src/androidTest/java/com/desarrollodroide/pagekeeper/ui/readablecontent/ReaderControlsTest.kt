@@ -23,6 +23,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.desarrollodroide.data.local.preferences.ReaderFontSize
+import com.desarrollodroide.data.local.preferences.ReaderStyle
 import com.desarrollodroide.model.Bookmark
 import com.desarrollodroide.model.Tag
 import com.desarrollodroide.pagekeeper.ui.theme.ShioriTheme
@@ -41,6 +42,7 @@ class ReaderControlsTest {
         rule.setContent {
             ShioriTheme {
                 var visible by remember { mutableStateOf(false) }
+                var readerStyle by remember { mutableStateOf(ReaderStyle()) }
                 var fontSize by remember { mutableStateOf(ReaderFontSize.STANDARD) }
                 var showTags by remember { mutableStateOf(false) }
                 var tags by remember { mutableStateOf(emptyList<Tag>()) }
@@ -54,6 +56,7 @@ class ReaderControlsTest {
                         onProgress = {},
                         onArticleTap = { visible = !visible },
                         search = readerSearch,
+                        style = readerStyle,
                     )
                     ReaderControls(
                         visible = visible,
@@ -67,6 +70,8 @@ class ReaderControlsTest {
                         onShare = {},
                         onOpenOriginal = {},
                         modifier = Modifier.align(Alignment.BottomCenter),
+                        readerStyle = readerStyle,
+                        onReaderStyle = { readerStyle = it(readerStyle) },
                     )
                 }
                 if (showTags) {
@@ -99,6 +104,9 @@ class ReaderControlsTest {
         rule.onNodeWithContentDescription("Close search").performClick()
 
         rule.onNodeWithContentDescription("Reader font size").performClick()
+        rule.onNodeWithText("Reader style").assertIsDisplayed()
+        article.assertIsDisplayed()
+        rule.onNodeWithText("Sepia").performClick()
         rule.onNodeWithContentDescription("Larger text").performClick()
         rule.onNodeWithText("115%").assertIsDisplayed()
         rule.onNodeWithContentDescription("Close font size").performClick()

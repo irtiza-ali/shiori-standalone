@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.outlined.CloudUpload
@@ -26,6 +28,8 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Sell
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Badge
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -42,6 +46,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -147,6 +154,11 @@ internal val LocalToolbarScrollConnection = staticCompositionLocalOf<NestedScrol
 internal fun SelectionToolbar(
     onAddTags: () -> Unit,
     onDelete: (() -> Unit)?,
+    onDownloadArticles: () -> Unit,
+    onRemoveTags: () -> Unit,
+    canRemoveTags: Boolean,
+    onFetchDetails: () -> Unit,
+    onShare: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -159,6 +171,27 @@ internal fun SelectionToolbar(
         ),
     ) {
         SelectionAction(icon = Icons.Outlined.Sell, label = "Add tags", onClick = onAddTags)
+        var expanded by remember { mutableStateOf(false) }
+        Box {
+            ToolbarButton(Icons.Filled.MoreVert, "More selection actions", { expanded = true })
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                listOf(
+                    Triple("Download or refresh offline copies", true, onDownloadArticles),
+                    Triple("Remove tags", canRemoveTags, onRemoveTags),
+                    Triple("Fetch website details", true, onFetchDetails),
+                    Triple("Share links", true, onShare),
+                ).forEach { (label, enabled, action) ->
+                    DropdownMenuItem(
+                        text = { Text(label) },
+                        enabled = enabled,
+                        onClick = {
+                            expanded = false
+                            action()
+                        },
+                    )
+                }
+            }
+        }
         if (onDelete != null) {
             SelectionAction(
                 icon = Icons.Outlined.Delete,

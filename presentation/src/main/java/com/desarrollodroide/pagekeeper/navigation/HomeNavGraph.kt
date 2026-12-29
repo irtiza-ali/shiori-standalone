@@ -142,7 +142,6 @@ fun HomeNavGraph(
                         navController.navigateUp()
                     },
                     openUrlInBrowser = openUrlInBrowser,
-                    bookmarkDate = it.modified,
                     bookmarkTitle = it.title,
                     isRtl = it.title.isRTLText() || it.excerpt.isRTLText(),
                 )

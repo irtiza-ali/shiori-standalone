@@ -26,34 +26,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.desarrollodroide.pagekeeper.extensions.asLocalBookmarkDate
 import com.desarrollodroide.pagekeeper.ui.feed.item.BookmarkThumbnailPlaceholder
 import com.desarrollodroide.pagekeeper.ui.feed.item.hostOf
 import com.desarrollodroide.pagekeeper.ui.theme.ShioriTheme
 
-/**
- * The block above an article: where it is from, when it was saved, and what it is called, set
- * large, with a way to the original.
- *
- * It used to be a centred date, a centred 24sp title and a View Original button on a row of its
- * own. The title now leads, in the display weight the library uses, and the site and date sit above
- * it with the site's monogram, so an article is recognisable the same way its card is.
- *
- * [onClose] turns it into the header of the two pane detail, which has no app bar: the close button
- * moves in here, on the same row as the link to the original.
- *
- * [date] is the bookmark's time as the server sends it (UTC). It is shown as the cards show it, a
- * date in the device's zone.
- */
+/** Bookmark title, source, and link to the original page. */
 @Composable
 fun TopSection(
     title: String,
-    date: String,
     onClick: () -> Unit,
     onClose: (() -> Unit)? = null,
     url: String = "",
 ) {
-    val shownDate = date.asLocalBookmarkDate()
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -91,11 +75,6 @@ fun TopSection(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Text(
-                        text = shownDate,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
                 if (onClose == null) {
                     OriginalButton(onClick = onClick)
@@ -134,7 +113,6 @@ private fun TopSectionPreview() {
     ShioriTheme {
         TopSection(
             title = "A Developer’s Roadmap to Predictive Back (Views)",
-            date = "2024-05-27 16:41:09",
             url = "https://android-developers.googleblog.com/2024/05/predictive-back.html",
             onClick = {}
         )

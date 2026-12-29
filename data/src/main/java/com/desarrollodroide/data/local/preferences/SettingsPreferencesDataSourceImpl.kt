@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.map
 internal object PreferenceKeys {
     val theme = stringPreferencesKey("theme_mode")
     val dynamicColors = booleanPreferencesKey("use_dynamic_colors")
+    val readerStyle = stringPreferencesKey("reader_style")
     val font = stringPreferencesKey("reader_font_size")
     val autoDownload = booleanPreferencesKey("auto_download_articles")
     val compactView = booleanPreferencesKey("compact_view")
@@ -36,6 +37,15 @@ class SettingsPreferencesDataSourceImpl(
     override val readerFontSizeFlow = dataStore.data.map {
         ReaderFontSize.fromStoredName(it[PreferenceKeys.font]) ?: ReaderFontSize.STANDARD
     }
+    override val readerStyleFlow = dataStore.data.map { ReaderStyle.decode(it[PreferenceKeys.readerStyle]) }
+
+    override suspend fun updateReaderStyle(change: (ReaderStyle) -> ReaderStyle) {
+        dataStore.edit { preferences ->
+            val current = ReaderStyle.decode(preferences[PreferenceKeys.readerStyle])
+            preferences[PreferenceKeys.readerStyle] = change(current).encode()
+        }
+    }
+
     override val selectedCategoriesFlow = dataStore.data.map {
         it[PreferenceKeys.selectedCategories].orEmpty().toList()
     }

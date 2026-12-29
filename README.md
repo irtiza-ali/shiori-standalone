@@ -43,9 +43,11 @@ estimated reading time. Use **Continue reading** in the library to see
 unfinished articles in the order you last read them.
 
 Tap the article text to show or hide the reader controls. From there you can
-manage tags, find text, adjust the font size, share the link, or open the
-original page. The controls also show the word count and estimated reading
-time. Use the reader’s Back button or Android’s Back gesture to return to the
+manage tags, find text, share the link, or open the original page. Tap the font
+button to open **Reader style** and adjust text size, background, system font,
+line spacing, paragraph spacing, margins, and image visibility while the
+article stays visible. The controls also show the word count and estimated
+reading time. Use the reader’s Back button or Android’s Back gesture to return to the
 library.
 
 To refresh or remove a saved copy, tap **Offline copy** on its bookmark card,
@@ -53,6 +55,15 @@ or choose **Offline article** from the bookmark’s menu in compact view. You ca
 also clear all copies under **Settings → Data**. Some sites need a login or
 JavaScript to display their text. Use **Open original** if Shiori cannot extract
 a readable copy.
+
+In **Settings → Data**, use **Download missing data** to fill missing offline
+articles, thumbnails, and titles. **Refresh all bookmark data** queues a
+refresh for every supported link. Shiori keeps saved copies during refresh
+and preserves existing bookmark titles and notes.
+
+Long-press bookmarks to select them. The selection toolbar's **More selection
+actions** menu can download or refresh offline copies, remove tags, fetch
+website details, or share the selected URLs as a list.
 
 ## Back up or import your library
 

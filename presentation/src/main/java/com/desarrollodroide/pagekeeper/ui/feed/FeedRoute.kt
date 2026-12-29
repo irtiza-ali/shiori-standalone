@@ -60,6 +60,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import com.desarrollodroide.pagekeeper.extensions.shareText
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -110,6 +112,20 @@ fun FeedRoute(
     )
     val showDeleteSelectedDialog = rememberSaveable { mutableStateOf(false) }
     val showAddTagsDialog = rememberSaveable { mutableStateOf(false) }
+    val showRemoveTagsDialog = rememberSaveable { mutableStateOf(false) }
+    val context = LocalContext.current
+    val removableTags = selectedBookmarks.flatMap { it.tags }.distinctBy { it.id }.sortedBy { it.name }
+
+    if (showRemoveTagsDialog.value && removableTags.isNotEmpty()) {
+        RemoveSelectionTagsDialog(
+            tags = removableTags,
+            onDismiss = { showRemoveTagsDialog.value = false },
+            onRemove = {
+                feedViewModel.removeTagsFromSelection(it)
+                showRemoveTagsDialog.value = false
+            },
+        )
+    }
 
     if (showAddTagsDialog.value) {
         AddTagsToSelectionDialog(
@@ -184,6 +200,13 @@ fun FeedRoute(
                 SelectionToolbar(
                     onAddTags = { showAddTagsDialog.value = true },
                     onDelete = { showDeleteSelectedDialog.value = true },
+                    onDownloadArticles = feedViewModel::downloadSelectedArticles,
+                    onRemoveTags = { showRemoveTagsDialog.value = true },
+                    canRemoveTags = removableTags.isNotEmpty(),
+                    onFetchDetails = feedViewModel::fetchSelectedWebsiteDetails,
+                    onShare = {
+                        context.shareText(selectedBookmarks.joinToString("\n") { it.url })
+                    },
                     modifier = Modifier.offset(y = -lift),
                 )
             }

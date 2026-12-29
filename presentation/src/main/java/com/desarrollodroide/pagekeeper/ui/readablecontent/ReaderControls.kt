@@ -1,5 +1,6 @@
 package com.desarrollodroide.pagekeeper.ui.readablecontent
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -52,8 +53,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.desarrollodroide.data.local.preferences.ReaderFontSize
+import com.desarrollodroide.data.local.preferences.ReaderStyle
 import com.desarrollodroide.model.Bookmark
 import com.desarrollodroide.model.Tag
 import java.text.NumberFormat
@@ -72,12 +75,18 @@ internal fun ReaderControls(
     onShare: () -> Unit,
     onOpenOriginal: () -> Unit,
     modifier: Modifier = Modifier,
+    readerStyle: ReaderStyle = ReaderStyle(),
+    styleMaxHeight: Dp = 320.dp,
+    onReaderStyle: ((ReaderStyle) -> ReaderStyle) -> Unit = {},
 ) {
     var showSearch by rememberSaveable { mutableStateOf(false) }
     var showFonts by rememberSaveable { mutableStateOf(false) }
     fun closeSearch() {
         showSearch = false
         search.updateQuery("")
+    }
+    BackHandler(enabled = visible && (showFonts || showSearch)) {
+        if (showFonts) showFonts = false else closeSearch()
     }
     AnimatedVisibility(
         visible = visible,
@@ -87,22 +96,19 @@ internal fun ReaderControls(
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (showSearch) ReaderSearchBar(search, ::closeSearch)
-            if (showFonts) {
-                val index = fontSize.ordinal
-                Surface(shape = CircleShape, tonalElevation = 6.dp) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(
-                            onClick = { onFontSize(ReaderFontSize.entries[index - 1]) },
-                            enabled = index > 0,
-                        ) { Icon(Icons.Filled.ExpandMore, "Smaller text") }
-                        Text("${fontSize.percent}%")
-                        IconButton(
-                            onClick = { onFontSize(ReaderFontSize.entries[index + 1]) },
-                            enabled = index < ReaderFontSize.entries.lastIndex,
-                        ) { Icon(Icons.Filled.ExpandLess, "Larger text") }
-                        IconButton(onClick = { showFonts = false }) { Icon(Icons.Filled.Close, "Close font size") }
-                    }
-                }
+            AnimatedVisibility(
+                visible = showFonts,
+                enter = fadeIn() + slideInVertically { it / 2 },
+                exit = fadeOut() + slideOutVertically { it / 2 },
+            ) {
+                ReaderStyleCard(
+                    style = readerStyle,
+                    fontSize = fontSize,
+                    maxHeight = styleMaxHeight,
+                    onFontSize = onFontSize,
+                    onStyleChange = onReaderStyle,
+                    onClose = { showFonts = false },
+                )
             }
             if (!showSearch && !showFonts) {
                 val time = readingTimeLabel(bookmark.wordCount, progress())

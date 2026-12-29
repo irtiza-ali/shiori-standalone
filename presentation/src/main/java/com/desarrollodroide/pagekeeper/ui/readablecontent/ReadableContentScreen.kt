@@ -20,10 +20,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.desarrollodroide.data.local.preferences.ReaderFontSize
+import com.desarrollodroide.data.local.preferences.ReaderStyle
 import com.desarrollodroide.data.local.preferences.SettingsPreferenceDataSource
 import org.koin.compose.koinInject
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -84,7 +86,6 @@ fun ReadableContentScreen(
     bookmarkUrl: String,
     bookmarkId: Int,
     openUrlInBrowser: (String) -> Unit,
-    bookmarkDate: String,
     bookmarkTitle: String,
     isRtl: Boolean,
  ) {
@@ -108,7 +109,6 @@ fun ReadableContentScreen(
     val header: @Composable () -> Unit = {
         TopSection(
             title = bookmarkTitle,
-            date = bookmarkDate,
             url = bookmarkUrl,
             onClick = { openUrlInBrowser(bookmarkUrl) },
         )
@@ -164,6 +164,8 @@ private fun StandaloneArticle(
     val preferences = koinInject<SettingsPreferenceDataSource>()
     val fontSize by preferences.readerFontSizeFlow.collectAsStateWithLifecycle<ReaderFontSize?>(initialValue = null)
     val loadedFontSize = fontSize ?: return
+    val style by preferences.readerStyleFlow.collectAsStateWithLifecycle(ReaderStyle())
+    val articleColors = style.background.readerColors(MaterialTheme.colorScheme)
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val bookmarkId = bookmark.id
@@ -200,9 +202,9 @@ private fun StandaloneArticle(
                 )
             }
         },
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = articleColors.surface,
     ) { paddingValues ->
-        Box(Modifier.fillMaxSize()) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
             val viewport = Modifier.padding(paddingValues).fillMaxSize()
             key(contentKey) {
                 if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q) {
@@ -213,6 +215,7 @@ private fun StandaloneArticle(
                         onPositionChanged = onPositionChanged,
                         onArticleTap = onArticleTap,
                         search = search,
+                        style = style,
                     )
                 } else {
                     val readerHtml by produceState<String?>(null, contentKey) {
@@ -230,6 +233,7 @@ private fun StandaloneArticle(
                             onPositionChanged = onPositionChanged,
                             onArticleTap = onArticleTap,
                             search = search,
+                            style = style,
                         )
                     }
                 }
@@ -240,6 +244,9 @@ private fun StandaloneArticle(
                 progress = { progress },
                 fontSize = loadedFontSize,
                 search = search,
+                readerStyle = style,
+                styleMaxHeight = (maxHeight * 0.52f).coerceIn(100.dp, 420.dp),
+                onReaderStyle = { change -> scope.launch { preferences.updateReaderStyle(change) } },
                 onFontSize = { size -> scope.launch { preferences.setReaderFontSize(size) } },
                 onTags = { showTags = true },
                 onBack = onBack,
@@ -277,12 +284,13 @@ private fun ArticleWebView(
     search: ReaderSearch,
     onArticleTap: () -> Unit,
     onPositionChanged: (Float) -> Unit,
+    style: ReaderStyle,
 ) {
-    val colors = ReaderColors(MaterialTheme.colorScheme)
+    val colors = ReaderColors(style.background.readerColors(MaterialTheme.colorScheme))
     val reportProgress by rememberUpdatedState(onProgress)
     val reportPosition by rememberUpdatedState(onPositionChanged)
     val articleTap by rememberUpdatedState(onArticleTap)
-    val documentKey = ReaderDocumentKey(contentKey, colors, isRtl)
+    val documentKey = ReaderDocumentKey(contentKey, colors, isRtl, style)
     AndroidView(
         modifier = modifier.fillMaxWidth().clipToBounds(),
         factory = { context ->
@@ -370,7 +378,7 @@ private class ReaderWebView(context: Context) : WebView(context) {
             append("<!DOCTYPE html><html><head>")
             append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">")
             append("<style>")
-            append(readerCss(key.colors, key.isRtl))
+            append(readerCss(key.colors, key.isRtl, key.style))
             append("</style></head><body>")
             append(html)
             append("</body></html>")
@@ -497,7 +505,12 @@ private class ReaderWebView(context: Context) : WebView(context) {
 
 }
 
-private data class ReaderDocumentKey(val content: Any, val colors: ReaderColors, val isRtl: Boolean)
+private data class ReaderDocumentKey(
+    val content: Any,
+    val colors: ReaderColors,
+    val isRtl: Boolean,
+    val style: ReaderStyle,
+)
 
 private data class ReaderColors(
     val surface: Color,
@@ -515,18 +528,18 @@ private data class ReaderColors(
     )
 }
 
-private fun readerCss(colors: ReaderColors, isRtl: Boolean): String = """
+private fun readerCss(colors: ReaderColors, isRtl: Boolean, style: ReaderStyle): String = """
     html, body { margin: 0; padding: 0; }
     body {
         background: ${colors.surface.hex()};
         color: ${colors.onSurface.hex()};
-        font-family: Georgia, 'Noto Serif', serif;
+        font-family: ${style.typeface.cssStack};
         font-size: 18px;
             box-sizing: border-box;
             max-width: 46rem;
             margin-inline: auto;
-            padding: 12px 20px;
-            line-height: 1.5;
+            padding: 12px ${style.sideMargin}px;
+            line-height: ${style.lineHeight};
         direction: ${if (isRtl) "rtl" else "ltr"};
         text-align: ${if (isRtl) "right" else "left"};
         overflow-wrap: break-word;
@@ -536,8 +549,8 @@ private fun readerCss(colors: ReaderColors, isRtl: Boolean): String = """
     figure { margin: 24px 0; }
     figcaption { font-family: sans-serif; font-size: 14px; color: ${colors.onSurfaceVariant.hex()}; }
         main, article, section { display: block; }
-        img { display: block; margin: 0.8em auto; }
-        p { margin: 0 0 0.9em; }
+        img { display: ${if (style.showImages) "block" else "none"}; margin: 0.8em auto; }
+        p { margin: 0 0 ${style.paragraphGap}em; }
         h1, h2, h3, h4, h5, h6 { font-weight: 700; line-height: 1.25; margin: 1em 0 0.35em; }
         h1, h2, h3, h4, h5 { letter-spacing: -0.01em; }
         h1 { font-size: 1.5em; }

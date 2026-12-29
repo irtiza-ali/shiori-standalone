@@ -170,6 +170,7 @@ internal fun SettingsScreen(
                 offlineArticleBytes = offlineArticleBytes,
                 thumbnailBytes = thumbnailBytes,
                 onClearArticles = settingsViewModel::clearOfflineArticles,
+                onLibraryMaintenance = settingsViewModel::queueLibraryMaintenance,
                 backupActions = backupActions,
             )
         }
@@ -202,6 +203,7 @@ private fun SettingsContent(
     offlineArticleBytes: Long? = null,
     thumbnailBytes: Long? = null,
     onClearArticles: () -> Unit = {},
+    onLibraryMaintenance: (Boolean) -> Unit = {},
     backupActions: LibraryBackupActions? = null,
 ) {
     val context = LocalContext.current
@@ -251,6 +253,7 @@ private fun SettingsContent(
                 thumbnailBytes = thumbnailBytes,
                 offlineArticleBytes = offlineArticleBytes,
                 onClearArticles = onClearArticles,
+                onLibraryMaintenance = onLibraryMaintenance,
             )
         }
         if (backupActions != null) item { LibraryBackupSection(backupActions) }

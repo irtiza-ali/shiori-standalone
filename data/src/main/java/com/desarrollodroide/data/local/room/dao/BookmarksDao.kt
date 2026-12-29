@@ -106,6 +106,9 @@ interface BookmarksDao {
    * Retrieves all bookmarks from the database.
    * @return A Flow of List<BookmarkEntity> representing all bookmarks.
    */
+  @Query("SELECT * FROM bookmarks WHERE id > :afterId ORDER BY id LIMIT :limit")
+  suspend fun maintenancePage(afterId: Long, limit: Int): List<BookmarkEntity>
+
   @Query("SELECT * FROM bookmarks")
   fun getAll(): Flow<List<BookmarkEntity>>
 
@@ -184,6 +187,9 @@ interface BookmarksDao {
 
   @Insert(onConflict = OnConflictStrategy.IGNORE)
   suspend fun insertBookmarkTagCrossRefs(crossRefs: List<BookmarkTagCrossRef>)
+
+  @Query("DELETE FROM bookmark_tag_cross_ref WHERE bookmarkId IN (:ids) AND tagId = :tagId")
+  suspend fun removeBookmarkTagLinks(ids: List<Int>, tagId: Int)
 
   @Query("DELETE FROM bookmark_tag_cross_ref WHERE bookmarkId IN (:ids)")
   suspend fun deleteTagCrossRefsForBookmarks(ids: List<Int>)

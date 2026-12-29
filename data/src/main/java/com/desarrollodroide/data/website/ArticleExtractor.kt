@@ -260,12 +260,12 @@ internal object ArticleExtractor {
 }
 
 /** Cleans the display copy of saved, already sanitized article HTML. */
-fun prepareArticleForReading(html: String, forNativeText: Boolean): String {
+fun prepareArticleForReading(html: String, forNativeText: Boolean, showImages: Boolean = true): String {
     val page = Jsoup.parseBodyFragment(html)
     page.outputSettings().prettyPrint(false)
     val article = page.body()
     article.select("video, audio, svg, iframe, source, object, embed").remove()
-    article.retainStaticImages()
+    if (showImages) article.retainStaticImages() else article.select("img").remove()
     article.tidyArticleBlocks()
     article.select("[color], [bgcolor], [style]").forEach {
         it.removeAttr("color").removeAttr("bgcolor").removeAttr("style")

@@ -72,27 +72,47 @@ class OfflineArticles(private val database: BookmarksDatabase, private val work:
         enqueueDownload(id, newBookmarkUrl = null, metadataKey = null)
     }
 
-    suspend fun downloadWhenSaved(id: Int, url: String, metadataKey: String?): Boolean =
-        enqueueDownload(id, newBookmarkUrl = url, metadataKey = metadataKey)
+    internal suspend fun queueDownload(
+        id: Int,
+        url: String,
+        missingOnly: Boolean,
+        metadataKey: String? = null,
+    ): Boolean = enqueueDownload(id, url, metadataKey, missingOnly)
 
-    private suspend fun enqueueDownload(id: Int, newBookmarkUrl: String?, metadataKey: String?): Boolean =
+    suspend fun downloadWhenSaved(id: Int, url: String, metadataKey: String?): Boolean =
+        enqueueDownload(id, newBookmarkUrl = url, metadataKey = metadataKey, missingOnly = true)
+
+    private suspend fun enqueueDownload(
+        id: Int,
+        newBookmarkUrl: String?,
+        metadataKey: String?,
+        missingOnly: Boolean = false,
+    ): Boolean =
         requests.withLock {
             val bookmark = bookmarks.getBookmarkById(id) ?: return@withLock false
-            if (newBookmarkUrl != null && (bookmark.url != newBookmarkUrl || bookmark.hasContent)) {
+            if ((newBookmarkUrl != null && bookmark.url != newBookmarkUrl) || (missingOnly && bookmark.hasContent)) {
                 return@withLock false
             }
             if (websiteDownloadUrl(bookmark.url) == null) return@withLock false
             val previousKey = bookmark.articleRequestKey
-            if (previousKey != null && work.getWorkInfosForUniqueWorkFlow(workName(id)).first().any {
-                    !it.state.isFinished && previousKey in it.tags
+            val pending = previousKey?.let { key ->
+                work.getWorkInfosForUniqueWorkFlow(workName(id)).first().firstOrNull {
+                    !it.state.isFinished && key in it.tags
                 }
-            ) return@withLock true
+            }
+            if (pending != null) {
+                return@withLock metadataKey == null || metadataTag(metadataKey) in pending.tags
+            }
 
             val key = UUID.randomUUID().toString()
             val request = OneTimeWorkRequestBuilder<OfflineArticleWorker>()
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
-                .setInputData(workDataOf(ARTICLE_ID to id, ARTICLE_KEY to key, ARTICLE_METADATA_KEY to metadataKey))
+                .setInputData(workDataOf(
+                    ARTICLE_ID to id, ARTICLE_KEY to key, ARTICLE_METADATA_KEY to metadataKey,
+                    MISSING_ONLY to missingOnly,
+                ))
+                .apply { metadataKey?.let { addTag(metadataTag(it)) } }
                 .addTag(OFFLINE_ARTICLE_TAG)
                 .addTag(key)
                 .build()
@@ -111,6 +131,19 @@ class OfflineArticles(private val database: BookmarksDatabase, private val work:
             }
         }
 
+    internal suspend fun isMetadataPending(id: Int, key: String): Boolean =
+        work.getWorkInfosForUniqueWorkFlow(workName(id)).first().any {
+            !it.state.isFinished && metadataTag(key) in it.tags
+        }
+
+    suspend fun queueLibraryMaintenance(refresh: Boolean) {
+        val request = OneTimeWorkRequestBuilder<LibraryMaintenanceWorker>()
+            .setInputData(workDataOf(REFRESH_LIBRARY to refresh))
+            .addTag(LIBRARY_MAINTENANCE_TAG)
+            .build()
+        work.enqueueUniqueWork("$LIBRARY_MAINTENANCE_TAG-$refresh", ExistingWorkPolicy.KEEP, request).await()
+    }
+
     fun cancelRequest(key: String) {
         work.cancelAllWorkByTag(key)
     }
@@ -128,6 +161,7 @@ class OfflineArticles(private val database: BookmarksDatabase, private val work:
     }
 
     suspend fun removeAll() {
+        work.cancelAllWorkByTag(LIBRARY_MAINTENANCE_TAG).await()
         requests.withLock {
             withContext(NonCancellable) {
                 database.withTransaction {
@@ -159,7 +193,10 @@ class OfflineArticleWorker(context: Context, params: WorkerParameters) :
                 val document = client.articlePage(url)
                 val metadataKey = inputData.getString(ARTICLE_METADATA_KEY)
                 if (metadataKey != null && row.metadataKey == metadataKey) {
-                    saveWebsiteMetadata(applicationContext, bookmarks, row, metadataKey, client, client.metadata(document))
+                    saveWebsiteMetadata(
+                        applicationContext, bookmarks, row, metadataKey, client, client.metadata(document),
+                        missingOnly = inputData.getBoolean(MISSING_ONLY, false),
+                    )
                 }
                 val html = try {
                     ArticleExtractor.extractOffline(document, client::offlineImage)
@@ -188,6 +225,25 @@ internal suspend fun storeArticle(database: BookmarksDatabase, id: Int, key: Str
             }
         }
     }
+
+class LibraryMaintenanceWorker(context: Context, params: WorkerParameters) :
+    CoroutineWorker(context, params), KoinComponent {
+    private val library: com.desarrollodroide.data.repository.LocalBookmarkLibrary by inject()
+
+    override suspend fun doWork(): Result = try {
+        library.queueLibraryMaintenance(refresh = inputData.getBoolean(REFRESH_LIBRARY, false))
+        Result.success()
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        android.util.Log.w("LibraryMaintenance", "Could not queue library downloads", e)
+        Result.failure()
+    }
+}
+
+private const val REFRESH_LIBRARY = "refresh_library"
+private const val LIBRARY_MAINTENANCE_TAG = "library-maintenance"
+private fun metadataTag(key: String) = "article-metadata-$key"
 
 private fun workName(id: Int) = "offline-article-$id"
 private const val OFFLINE_ARTICLE_TAG = "offline-article"

@@ -208,6 +208,37 @@ class FeedViewModel(
         }
     }
 
+    fun downloadSelectedArticles() = runOnSelection("Could not queue offline copies") { ids ->
+        val count = localLibrary.queueSelectedArticles(ids)
+        if (count == 0) "No supported links selected" else "Offline copies queued for $count bookmarks"
+    }
+
+    fun fetchSelectedWebsiteDetails() = runOnSelection("Could not queue website details") { ids ->
+        val count = localLibrary.queueSelectedWebsiteDetails(ids)
+        if (count == 0) "No supported links selected" else "Website details queued for $count bookmarks"
+    }
+
+    fun removeTagsFromSelection(tagIds: Set<Int>) = runOnSelection("Could not remove tags") { ids ->
+        localLibrary.removeTagsFromBookmarks(ids, tagIds)
+        "Tags removed from selected bookmarks"
+    }
+
+    private fun runOnSelection(failure: String, action: suspend (List<Int>) -> String) {
+        val ids = _selectedBookmarks.value.map { it.id }
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            try {
+                websiteDetailsMessages.send(action(ids))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, failure, e)
+                websiteDetailsMessages.send(failure)
+            }
+        }
+        clearSelection()
+    }
+
     fun deleteSelected() {
         val selected = _selectedBookmarks.value
         clearSelection()

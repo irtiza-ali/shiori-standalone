@@ -26,6 +26,8 @@ import com.desarrollodroide.model.serverTimestampNow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
@@ -47,6 +49,8 @@ class LocalBookmarkLibrary(
     private val bookmarks = database.bookmarksDao()
     private val tags = database.tagDao()
     private val articles = database.bookmarkHtmlDao()
+
+    private val maintenanceRequests = Mutex()
 
     val thumbnailBytes = thumbnails?.storedBytes(bookmarks)
 
@@ -177,6 +181,53 @@ class LocalBookmarkLibrary(
         return queue.outcome(queue.enqueue(bookmarkId, key))
     }
 
+    suspend fun queueSelectedArticles(ids: List<Int>): Int =
+        ids.distinct().count { id ->
+            val current = bookmarks.getBookmarkById(id) ?: return@count false
+            offlineArticles?.queueDownload(id, current.url, missingOnly = false) == true
+        }
+
+    suspend fun queueSelectedWebsiteDetails(ids: List<Int>): Int =
+        ids.distinct().count { id ->
+            val current = bookmarks.getBookmarkById(id) ?: return@count false
+            queueMaintenance(current, refresh = true, includeArticle = false)
+        }
+
+    internal suspend fun queueLibraryMaintenance(refresh: Boolean) {
+        var afterId = Long.MIN_VALUE
+        while (true) {
+            val page = bookmarks.maintenancePage(afterId, 100)
+            if (page.isEmpty()) return
+            for (row in page) queueMaintenance(row, refresh, includeArticle = true)
+            afterId = page.last().id.toLong()
+        }
+    }
+
+    private suspend fun queueMaintenance(row: BookmarkEntity, refresh: Boolean, includeArticle: Boolean): Boolean =
+        maintenanceRequests.withLock {
+            val current = bookmarks.getBookmarkById(row.id)?.takeIf { it.url == row.url }
+                ?: return@withLock false
+            if (websiteDownloadUrl(current.url) == null) return@withLock false
+            val needsArticle = includeArticle && (refresh || !current.hasContent)
+            val needsDetails = refresh || current.title.isBlank() || current.title == current.url ||
+                (thumbnails?.isMissing(current.imageURL) ?: current.imageURL.isBlank())
+            val pendingDetails = current.metadataKey?.let { key ->
+                websiteQueue?.isPending(key) == true || offlineArticles?.isMetadataPending(current.id, key) == true
+            } == true
+            val metadataKey = if (needsDetails && !pendingDetails) newMetadataKey(current.url) else null
+            withContext(NonCancellable) {
+                if (metadataKey != null && bookmarks.setMetadataKey(current.id, current.url, metadataKey) != 1) {
+                    return@withContext false
+                }
+                val articleQueued = needsArticle &&
+                    offlineArticles?.queueDownload(current.id, current.url, !refresh, metadataKey) == true
+                if (metadataKey != null && !articleQueued) {
+                    websiteQueue?.enqueue(current.id, metadataKey, missingOnly = !refresh)
+                }
+                articleQueued || metadataKey != null || (needsDetails && pendingDetails)
+            }
+        }
+
     private fun newMetadataKey(url: String): String? =
         if (websiteQueue != null && websiteDownloadUrl(url) != null) {
             UUID.randomUUID().toString()
@@ -229,6 +280,12 @@ class LocalBookmarkLibrary(
             row.bookmark.copy(modified = serverTimestampNow()),
             row.tags.filterNot { it.id == tagId }.map { it.id },
         )
+    }
+
+    suspend fun removeTagsFromBookmarks(bookmarkIds: List<Int>, tagIds: Set<Int>) = database.withTransaction {
+        bookmarkIds.distinct().chunked(MAX_IDS_PER_STATEMENT).forEach { batch ->
+            tagIds.forEach { tagId -> bookmarks.removeBookmarkTagLinks(batch, tagId) }
+        }
     }
 
     fun getLocalTags() = tags.observeTagsWithCounts().map { rows -> rows.map { it.toDomainModel() } }

@@ -60,4 +60,6 @@
     <string name="backup_import_title">Import bookmarks</string>
     <string name="backup_import_merge">Merge</string>
     <string name="backup_import_replace">Replace…</string>
+    <string name="library_download_queued">Library downloads queued</string>
+    <string name="library_download_failed">Could not queue library downloads</string>
 </resources>

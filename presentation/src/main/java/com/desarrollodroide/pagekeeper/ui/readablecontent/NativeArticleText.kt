@@ -12,6 +12,7 @@ import android.text.method.ArrowKeyMovementMethod
 import android.text.style.BackgroundColorSpan
 import android.text.style.ForegroundColorSpan
 import android.text.style.ClickableSpan
+import android.text.style.LineHeightSpan
 import android.view.MotionEvent
 import android.text.style.URLSpan
 import android.view.View
@@ -39,6 +40,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.text.HtmlCompat
 import androidx.core.view.doOnLayout
+import com.desarrollodroide.data.local.preferences.ReaderStyle
 import com.desarrollodroide.data.website.decodeStaticArticleImage
 import com.desarrollodroide.data.website.isSupportedArticleImageSize
 import com.desarrollodroide.data.website.prepareArticleForReading
@@ -63,20 +65,26 @@ internal fun NativeArticleText(
     onPositionChanged: (Float) -> Unit = {},
     onArticleTap: () -> Unit = {},
     search: ReaderSearch = remember { ReaderSearch() },
+    style: ReaderStyle = ReaderStyle(),
 ) {
-    val colors = MaterialTheme.colorScheme
+    val colors = style.background.readerColors(MaterialTheme.colorScheme)
+    val typeface = remember(style.typeface) { Typeface.create(style.typeface.systemFamily, Typeface.NORMAL) }
     val currentOnProgress by rememberUpdatedState(onProgress)
     val currentOnPositionChanged by rememberUpdatedState(onPositionChanged)
     val currentOnArticleTap by rememberUpdatedState(onArticleTap)
-    val horizontalPadding = with(LocalDensity.current) { 20.dp.roundToPx() }
+    val horizontalPadding = with(LocalDensity.current) { style.sideMargin.dp.roundToPx() }
     val verticalPadding = with(LocalDensity.current) { 12.dp.roundToPx() }
     val resources = LocalContext.current.resources
     var viewportWidth by remember { mutableIntStateOf(0) }
     val imageWidth = (viewportWidth - 2 * horizontalPadding).coerceAtLeast(0)
-    val preparedHtml = remember(html) { lazy { prepareArticleForReading(html, forNativeText = true) } }
-    val article by produceState<Spanned?>(initialValue = null, html, imageWidth, resources) {
+    val preparedHtml = remember(html, style.showImages) {
+        lazy { prepareArticleForReading(html, forNativeText = true, showImages = style.showImages) }
+    }
+    val article by produceState<Spanned?>(initialValue = null, preparedHtml, imageWidth, resources, style.paragraphGap) {
         if (imageWidth > 0) {
-            value = withContext(Dispatchers.Default) { formatArticleText(preparedHtml.value, resources, imageWidth) }
+            value = withContext(Dispatchers.Default) {
+                formatArticleText(preparedHtml.value, resources, imageWidth, style.paragraphGap)
+            }
         }
     }
     val query = search.query
@@ -92,9 +100,7 @@ internal fun NativeArticleText(
         modifier = modifier.clipToBounds().onSizeChanged { viewportWidth = it.width },
         factory = { context ->
             val textView = TextView(context).apply {
-                typeface = Typeface.SERIF
                 includeFontPadding = false
-                setLineSpacing(0f, 1.4f)
                 setTextIsSelectable(true)
                 movementMethod = SelectableLinkMovement(context) { currentOnArticleTap() }
             }
@@ -144,6 +150,8 @@ internal fun NativeArticleText(
             if (textView.textSize != textSizePx) {
                 textView.setTextSize(TypedValue.COMPLEX_UNIT_PX, textSizePx)
             }
+            if (textView.typeface != typeface) textView.typeface = typeface
+            if (textView.lineSpacingMultiplier != style.lineHeight) textView.setLineSpacing(0f, style.lineHeight)
             textView.setTextColor(colors.onSurface.toArgb())
             textView.setLinkTextColor(colors.primary.toArgb())
             textView.setPadding(horizontalPadding, verticalPadding, horizontalPadding, verticalPadding)
@@ -162,11 +170,8 @@ internal fun NativeArticleText(
     )
 }
 
-private fun formatArticleText(html: String, resources: Resources, imageWidth: Int): Spanned {
-    // Keep headings close to their text. Give paragraphs and quotations a blank line.
-    val flags = HtmlCompat.FROM_HTML_MODE_COMPACT and
-        (HtmlCompat.FROM_HTML_SEPARATOR_LINE_BREAK_PARAGRAPH or
-            HtmlCompat.FROM_HTML_SEPARATOR_LINE_BREAK_BLOCKQUOTE).inv()
+private fun formatArticleText(html: String, resources: Resources, imageWidth: Int, paragraphGap: Float): Spanned {
+    val flags = HtmlCompat.FROM_HTML_MODE_COMPACT
     var remainingImageBytes = 12 * 1024 * 1024
     val parsed = HtmlCompat.fromHtml(
         html,
@@ -179,6 +184,20 @@ private fun formatArticleText(html: String, resources: Resources, imageWidth: In
         null,
     )
     return (parsed as? Spannable ?: SpannableString(parsed)).apply {
+        // Add space after the last line of each text block without expanding wrapped lines.
+        for (index in 1 until length - 1) {
+            if (this[index] == '\n' && this[index - 1] != '\n') {
+                val paragraphEnd = index + 1
+                val gap = LineHeightSpan { _, _, end, _, _, metrics ->
+                    if (end == paragraphEnd) {
+                        val extra = ((metrics.descent - metrics.ascent) * paragraphGap).roundToInt()
+                        metrics.descent += extra
+                        metrics.bottom += extra
+                    }
+                }
+                setSpan(gap, index, paragraphEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
         getSpans(0, length, URLSpan::class.java).forEach { span ->
             val url = span.url
             val start = getSpanStart(span)

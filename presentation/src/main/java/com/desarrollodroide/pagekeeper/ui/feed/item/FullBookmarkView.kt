@@ -1,7 +1,6 @@
 package com.desarrollodroide.pagekeeper.ui.feed.item
 
 import androidx.compose.foundation.layout.sizeIn
-import com.desarrollodroide.pagekeeper.extensions.asLocalBookmarkDate
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,7 +23,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -48,9 +46,6 @@ fun FullBookmarkView(
     val isRtl = remember(bookmark.title, bookmark.excerpt) {
         bookmark.title.isRTLText() || bookmark.excerpt.isRTLText()
     }
-    val locale = LocalLocale.current.platformLocale
-    val zone = java.time.ZoneId.systemDefault()
-    val date = remember(bookmark.modified, zone, locale) { bookmark.modified.asLocalBookmarkDate(zone, locale) }
     val imageUrl = bookmark.imageURL
 
     Column {
@@ -100,7 +95,7 @@ fun FullBookmarkView(
             // Where it is from and when, above the title: it is what tells two similar titles
             // apart, and the date no longer needs a line of its own under the excerpt.
             Text(
-                text = bookmarkMeta(bookmark.url, date),
+                text = hostOf(bookmark.url),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -176,16 +171,6 @@ private fun ArchivedBadge(label: String, modifier: Modifier = Modifier, onClick:
                 Text(text = label, style = MaterialTheme.typography.labelMedium)
             }
         }
-    }
-}
-
-/** "example.com · 19 Nov 2026": the site and the date, in one line. */
-internal fun bookmarkMeta(url: String, date: String): String {
-    val host = hostOf(url)
-    return when {
-        host.isEmpty() -> date
-        date.isEmpty() -> host
-        else -> "$host · $date"
     }
 }
 

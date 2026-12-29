@@ -1,7 +1,6 @@
 package com.desarrollodroide.pagekeeper.ui.feed.item
 
 import androidx.compose.material3.MenuDefaults
-import com.desarrollodroide.pagekeeper.extensions.asLocalBookmarkDate
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -30,7 +29,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -58,9 +56,6 @@ fun SmallBookmarkView(
     val isRtl = remember(bookmark.title, bookmark.excerpt) {
         bookmark.title.isRTLText() || bookmark.excerpt.isRTLText()
     }
-    val locale = LocalLocale.current.platformLocale
-    val zone = java.time.ZoneId.systemDefault()
-    val date = remember(bookmark.modified, zone, locale) { bookmark.modified.asLocalBookmarkDate(zone, locale) }
 
     Column {
         // The same rule as the full card: once asked, and the server had nothing, it is not pending.
@@ -101,8 +96,7 @@ fun SmallBookmarkView(
                         maxLines = 2
                     )
                     Text(
-                        // The site, and the server's UTC time as a date in the device's zone.
-                        text = bookmarkMeta(bookmark.url, date),
+                        text = hostOf(bookmark.url),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

@@ -19,6 +19,9 @@ class BookmarkThumbnails(private val filesDir: File, private val legacyCacheDir:
         .map { urls -> urls.mapNotNull(::ownedFile).distinct().sumOf(File::length) }
         .flowOn(Dispatchers.IO)
 
+    internal fun isMissing(url: String): Boolean =
+        url.isBlank() || (url.startsWith("file:") && ownedFile(url)?.isFile != true)
+
     internal fun ownedFile(url: String): File? {
         return try {
             val uri = URI(url)

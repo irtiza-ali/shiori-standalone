@@ -10,6 +10,8 @@ interface SettingsPreferenceDataSource {
     val useTwoPaneLayoutFlow: Flow<Boolean>
     val readerFontSizeFlow: Flow<ReaderFontSize>
     suspend fun setReaderFontSize(size: ReaderFontSize)
+    val readerStyleFlow: Flow<ReaderStyle>
+    suspend fun updateReaderStyle(change: (ReaderStyle) -> ReaderStyle)
 
     val autoDownloadArticlesFlow: Flow<Boolean>
     suspend fun setAutoDownloadArticles(enabled: Boolean)

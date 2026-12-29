@@ -98,6 +98,12 @@ class SettingsViewModel(
         viewModelScope.launch { settingsPreferenceDataSource.setReaderFontSize(size) }
     }
 
+    fun queueLibraryMaintenance(refresh: Boolean) {
+        runStorageAction(R.string.library_download_queued, R.string.library_download_failed) {
+            offlineArticles.queueLibraryMaintenance(refresh)
+        }
+    }
+
     fun clearOfflineArticles() {
         runStorageAction(R.string.offline_clear_done, R.string.offline_clear_failed) {
             offlineArticles.removeAll()
