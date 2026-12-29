@@ -8,7 +8,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudDownload
-import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Share
@@ -17,15 +16,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
-import com.desarrollodroide.pagekeeper.R
 
 /**
  * A bookmark's actions, as one connected group: the ends are rounded, the joins between buttons
@@ -42,29 +40,23 @@ fun ButtonsView(
     actions: BookmarkActions,
     modifier: Modifier = Modifier,
 ) {
-    // Read on every recomposition, not remembered; see FullBookmarkView.
-    val bookmark = getBookmark()
-
-    val items = buildList {
-        actions.onClickEdit?.let { edit ->
-            add(CardAction("Edit", rememberVectorPainter(Icons.Outlined.Edit)) { edit(getBookmark) })
-        }
-        add(CardAction("Share", rememberVectorPainter(Icons.Outlined.Share)) { actions.onClickShare(getBookmark) })
-
-        val onFetchDetails = actions.onFetchDetails
-        if (onFetchDetails != null) {
-            val label = "Fetch website details"
-            val icon = Icons.Outlined.CloudDownload
-            add(CardAction(label, rememberVectorPainter(icon)) { onFetchDetails(getBookmark) })
-        }
-        actions.onClickDelete?.let { delete ->
-            add(
-                CardAction(
-                    description = "Delete",
-                    icon = rememberVectorPainter(Icons.Outlined.Delete),
-                    tint = MaterialTheme.colorScheme.error,
-                ) { delete(getBookmark) }
-            )
+    val editIcon = rememberVectorPainter(Icons.Outlined.Edit)
+    val shareIcon = rememberVectorPainter(Icons.Outlined.Share)
+    val websiteIcon = rememberVectorPainter(Icons.Outlined.CloudDownload)
+    val deleteIcon = rememberVectorPainter(Icons.Outlined.Delete)
+    val error = MaterialTheme.colorScheme.error
+    val items = remember(actions, getBookmark, error, editIcon, shareIcon, websiteIcon, deleteIcon) {
+        buildList {
+            actions.onClickEdit?.let { edit ->
+                add(CardAction("Edit", editIcon) { edit(getBookmark) })
+            }
+            add(CardAction("Share", shareIcon) { actions.onClickShare(getBookmark) })
+            actions.onFetchDetails?.let { fetch ->
+                add(CardAction("Fetch website details", websiteIcon) { fetch(getBookmark) })
+            }
+            actions.onClickDelete?.let { delete ->
+                add(CardAction("Delete", deleteIcon, error) { delete(getBookmark) })
+            }
         }
     }
 
@@ -99,13 +91,17 @@ private class CardAction(
 )
 
 /** Rounded outer ends, tight inner joins. One button on its own is simply round. */
-private fun connectedShape(index: Int, count: Int): Shape {
-    val outer = 24.dp
-    val inner = 8.dp
-    return when {
-        count == 1 -> CircleShape
-        index == 0 -> RoundedCornerShape(topStart = outer, bottomStart = outer, topEnd = inner, bottomEnd = inner)
-        index == count - 1 -> RoundedCornerShape(topStart = inner, bottomStart = inner, topEnd = outer, bottomEnd = outer)
-        else -> RoundedCornerShape(inner)
-    }
+private val LeadingActionShape = RoundedCornerShape(
+    topStart = 24.dp, bottomStart = 24.dp, topEnd = 8.dp, bottomEnd = 8.dp,
+)
+private val TrailingActionShape = RoundedCornerShape(
+    topStart = 8.dp, bottomStart = 8.dp, topEnd = 24.dp, bottomEnd = 24.dp,
+)
+private val MiddleActionShape = RoundedCornerShape(8.dp)
+
+private fun connectedShape(index: Int, count: Int): Shape = when {
+    count == 1 -> CircleShape
+    index == 0 -> LeadingActionShape
+    index == count - 1 -> TrailingActionShape
+    else -> MiddleActionShape
 }

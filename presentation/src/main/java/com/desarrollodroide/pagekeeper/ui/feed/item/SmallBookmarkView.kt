@@ -53,6 +53,7 @@ fun SmallBookmarkView(
     // Read on every recomposition, not remembered; see FullBookmarkView.
     val bookmark = getBookmark()
     val imageUrl = bookmark.imageURL
+    val host = remember(bookmark.url) { hostOf(bookmark.url) }
     val isRtl = remember(bookmark.title, bookmark.excerpt) {
         bookmark.title.isRTLText() || bookmark.excerpt.isRTLText()
     }
@@ -78,7 +79,7 @@ fun SmallBookmarkView(
                     loadAsThumbnail = true
                 )
             } else {
-                BookmarkThumbnailPlaceholder(url = bookmark.url, size = ThumbnailSize)
+                SiteThumbnailPlaceholder(host = host, size = ThumbnailSize)
             }
             Spacer(modifier = Modifier.size(14.dp))
             Column(
@@ -96,7 +97,7 @@ fun SmallBookmarkView(
                         maxLines = 2
                     )
                     Text(
-                        text = hostOf(bookmark.url),
+                        text = host,
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

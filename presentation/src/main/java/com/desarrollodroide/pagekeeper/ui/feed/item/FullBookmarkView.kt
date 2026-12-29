@@ -49,6 +49,7 @@ fun FullBookmarkView(
         bookmark.title.isRTLText() || bookmark.excerpt.isRTLText()
     }
     val imageUrl = bookmark.imageURL
+    val host = remember(bookmark.url) { hostOf(bookmark.url) }
 
     Column {
         // hasSettledEmpty: the server has already been asked and had nothing. Saying it is
@@ -69,7 +70,7 @@ fun FullBookmarkView(
                 // The server had no thumbnail. The slot is filled anyway, so an image-less card is
                 // not 200dp shorter than the one beside it and the feed does not look broken.
                 BookmarkImagePlaceholder(
-                    url = bookmark.url,
+                    host = host,
                     modifier = Modifier.fillMaxSize(),
                 )
             } else {
@@ -96,7 +97,7 @@ fun FullBookmarkView(
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = hostOf(bookmark.url),
+                    text = host,
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

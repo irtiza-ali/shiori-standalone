@@ -15,6 +15,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,11 +43,10 @@ import java.util.Locale
  * and dynamic colour instead of fighting them.
  */
 @Composable
-fun BookmarkImagePlaceholder(
-    url: String,
+internal fun BookmarkImagePlaceholder(
+    host: String,
     modifier: Modifier = Modifier,
 ) {
-    val host = hostOf(url)
     val style = placeholderStyle(host)
 
     Box(
@@ -87,7 +87,11 @@ fun BookmarkThumbnailPlaceholder(
     size: Dp,
     modifier: Modifier = Modifier,
 ) {
-    val host = hostOf(url)
+    SiteThumbnailPlaceholder(host = remember(url) { hostOf(url) }, size = size, modifier = modifier)
+}
+
+@Composable
+internal fun SiteThumbnailPlaceholder(host: String, size: Dp, modifier: Modifier = Modifier) {
     val style = placeholderStyle(host)
     SiteMonogram(
         host = host,
@@ -158,7 +162,10 @@ private fun placeholderStyle(host: String): PlaceholderStyle {
         2 -> MaterialShapes.Sunny
         else -> MaterialShapes.Flower
     }
-    return PlaceholderStyle(colors.container, colors.content, polygon.toShape())
+    val shape = polygon.toShape()
+    return remember(colors.container, colors.content, shape) {
+        PlaceholderStyle(colors.container, colors.content, shape)
+    }
 }
 
 /**

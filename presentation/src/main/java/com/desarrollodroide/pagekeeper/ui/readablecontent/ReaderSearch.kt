@@ -29,13 +29,20 @@ internal class ReaderSearch {
     }
 }
 
-internal fun articleMatches(text: String, query: String): List<IntRange> {
+internal fun articleMatches(text: String, query: String, checkActive: () -> Unit = {}): List<IntRange> {
     if (query.isBlank()) return emptyList()
     return buildList {
         var offset = text.indexOf(query, ignoreCase = true)
         while (offset >= 0) {
+            if (size % 512 == 0) checkActive()
             add(offset until offset + query.length)
             offset = text.indexOf(query, startIndex = offset + query.length, ignoreCase = true)
         }
     }
+}
+
+
+internal fun firstOverlappingMatch(ranges: List<IntRange>, firstVisibleOffset: Int): Int {
+    val index = ranges.binarySearch { it.last.compareTo(firstVisibleOffset) }
+    return if (index >= 0) index else -index - 1
 }

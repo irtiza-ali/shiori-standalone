@@ -30,7 +30,15 @@ internal object ArticleExtractor {
         tidyArticleBlocks()
     }.checkedHtml()
 
-    suspend fun extractOffline(document: Document, loadImage: suspend (HttpUrl) -> ByteArray?): String {
+    suspend fun extractOffline(document: Document, loadImage: suspend (HttpUrl) -> ByteArray?): String =
+        extractOfflineWithWordCount(document, loadImage).html
+
+    data class OfflineExtraction(val html: String, val wordCount: Int)
+
+    suspend fun extractOfflineWithWordCount(
+        document: Document,
+        loadImage: suspend (HttpUrl) -> ByteArray?,
+    ): OfflineExtraction {
         val article = article(document)
         val images = article.select("img").mapNotNull { image ->
             val url = image.attr("src").toHttpUrlOrNull()
@@ -69,7 +77,7 @@ internal object ArticleExtractor {
         }
         article.select("img:not([src])").remove()
         article.tidyArticleBlocks()
-        return article.checkedHtml()
+        return OfflineExtraction(article.checkedHtml(), articleWordCount(article))
     }
 
     private fun article(document: Document): Element {
@@ -265,7 +273,14 @@ fun prepareArticleForReading(html: String, forNativeText: Boolean, showImages: B
     page.outputSettings().prettyPrint(false)
     val article = page.body()
     article.select("video, audio, svg, iframe, source, object, embed").remove()
-    if (showImages) article.retainStaticImages() else article.select("img").remove()
+    when {
+        !showImages -> article.select("img").remove()
+        forNativeText -> article.select("img").forEach { image ->
+            if (hasStaticArticleImageHeader(image.attr("src"))) image.sanitizeImageDimensions()
+            else image.remove()
+        }
+        else -> article.retainStaticImages()
+    }
     article.tidyArticleBlocks()
     article.select("[color], [bgcolor], [style]").forEach {
         it.removeAttr("color").removeAttr("bgcolor").removeAttr("style")
@@ -303,11 +318,19 @@ private fun Element.sanitizeImageDimensions() {
     }
 }
 
+private val staticArticleImageHeaders = setOf("data:image/jpeg;base64", "data:image/png;base64", "data:image/webp;base64")
+
+private fun hasStaticArticleImageHeader(source: String): Boolean {
+    val comma = source.indexOf(',')
+    if (comma !in 0..32) return false
+    val payloadLength = source.length - comma - 1
+    return source.substring(0, comma) in staticArticleImageHeaders &&
+        payloadLength in 16..((MAX_STATIC_ARTICLE_IMAGE_BYTES + 2) / 3) * 4
+}
+
 fun decodeStaticArticleImage(source: String): ByteArray? {
+    if (!hasStaticArticleImageHeader(source)) return null
     val header = source.substringBefore(',')
-    if (header !in setOf("data:image/jpeg;base64", "data:image/png;base64", "data:image/webp;base64") ||
-        source.length > header.length + 1 + ((MAX_STATIC_ARTICLE_IMAGE_BYTES + 2) / 3) * 4
-    ) return null
     val bytes = try {
         Base64.getDecoder().decode(source.substringAfter(',', ""))
     } catch (_: IllegalArgumentException) {

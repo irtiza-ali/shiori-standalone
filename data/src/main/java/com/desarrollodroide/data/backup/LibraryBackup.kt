@@ -25,6 +25,7 @@ import com.desarrollodroide.data.local.room.entity.BookmarkAnnotationEntity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -66,15 +67,15 @@ class LibraryBackup(
     suspend fun export(format: BookmarkFileFormat, openOutput: () -> OutputStream): Int =
         withContext(Dispatchers.IO) {
             operations.withLock {
-                val snapshot = snapshot(format == BookmarkFileFormat.ZIP, format != BookmarkFileFormat.HTML)
+
                 val temporary = File.createTempFile("shiori-export-", ".tmp", cacheDir)
                 try {
-                    temporary.outputStream().buffered().use { BookmarkFiles.write(it, format, snapshot) }
+                    val count = temporary.outputStream().buffered().use { writeSnapshot(it, format) }
                     openOutput().use { output -> temporary.inputStream().use { it.copyTo(output) } }
+                    count
                 } finally {
                     temporary.delete()
                 }
-                snapshot.bookmarks.size
             }
         }
 
@@ -82,20 +83,20 @@ class LibraryBackup(
         withContext(Dispatchers.IO) {
             val context = coroutineContext
             val (format, library) = openInput().use { input ->
-                BookmarkFiles.read(input, cacheDir) { context.ensureActive() }
+                BookmarkFiles.read(input, cacheDir, prepareBookmark = { bookmark ->
+                    context.ensureActive()
+                    val article = bookmark.article?.let(ArticleExtractor::sanitizeRestoredHtml)?.takeIf(String::isNotBlank)
+                    require(article == null || article.toByteArray().size <= BookmarkFiles.MAX_ARTICLE) {
+                        "A saved article exceeds the size limit."
+                    }
+                    val image = bookmark.image?.takeIf { rasterImageMime(it) != null }
+                    if (article == null && image == null && bookmark.article == null && bookmark.image == null) bookmark
+                    else bookmark.copy(article = article, image = image)
+                }) { context.ensureActive() }
             }
             require(library.bookmarks.isNotEmpty() || library.skipped == 0) { "No supported links were found." }
             library.settings?.let { BackupSettings.parse(it) }
-            val cleaned = library.bookmarks.map { bookmark ->
-                ensureActive()
-                val article = bookmark.article?.let(ArticleExtractor::sanitizeRestoredHtml)?.takeIf(String::isNotBlank)
-                require(article == null || article.toByteArray().size <= BookmarkFiles.MAX_ARTICLE) {
-                    "A saved article exceeds the size limit."
-                }
-                val image = bookmark.image?.takeIf { rasterImageMime(it) != null }
-                bookmark.copy(article = article, image = image)
-            }
-            PreparedBookmarkImport(format, library.copy(bookmarks = cleaned))
+            PreparedBookmarkImport(format, library)
         }
 
     suspend fun restore(prepared: PreparedBookmarkImport, replace: Boolean): BookmarkImportResult =
@@ -132,6 +133,9 @@ class LibraryBackup(
                         val restoredCounts = mutableMapOf<BookmarkAnnotationEntity, Int>()
                         val pendingAnnotations = mutableListOf<BookmarkAnnotationEntity>()
                         val pendingRows = mutableListOf<BookmarkWithTags>()
+                        val ownedArticleIds = if (!replace && source.bookmarks.any { it.article != null }) {
+                            articles.getOwnedArticleIds().toMutableSet()
+                        } else mutableSetOf()
                         val pendingArticles = mutableMapOf<Int, BookmarkHtmlEntity>()
                         suspend fun flush() {
                             if (pendingRows.isEmpty()) return
@@ -143,18 +147,15 @@ class LibraryBackup(
                             pendingArticles.clear()
                         }
                         for (incoming in source.bookmarks) {
-                            ensureActive()
+                            currentCoroutineContext().ensureActive()
                             val key = normalizedBookmarkUrl(incoming.url)
                             val cached = byUrl[key]
                             val local = cached?.bookmark
                             val incomingTags = incoming.tags.filter(String::isNotBlank).map { resolve(it) }
                             val allTags = (cached?.tags.orEmpty() + incomingTags.map { it.toEntityModel() }).distinctBy { it.id }
                             val id = local?.id ?: nextStandaloneBookmarkId(lastId).also { lastId = it }
-                            val existingArticle = if (local != null && incoming.article != null) {
-                                (pendingArticles[local.id] ?: articles.getBookmarkHtml(local.id))
-                                    ?.takeIf { it.url == local.url && it.readableContentHtml.isNotBlank() }
-                            } else null
-                            val article = incoming.article?.takeUnless { existingArticle != null }
+                            val existingArticle = id in ownedArticleIds
+                            val article = incoming.article?.takeUnless { existingArticle }
                             val existingImage = local?.imageURL.orEmpty()
                             val needsImage = existingImage.isEmpty() ||
                                 (existingImage.startsWith("file:") && thumbnails.ownedFile(existingImage)?.isFile != true)
@@ -175,13 +176,16 @@ class LibraryBackup(
                                 excerpt = local?.excerpt?.takeIf(String::isNotBlank) ?: incoming.excerpt,
                                 author = local?.author?.takeIf(String::isNotBlank) ?: incoming.author,
                                 imageURL = image ?: local?.imageURL.orEmpty(),
-                                hasContent = article != null || existingArticle != null || local?.hasContent == true,
+                                hasContent = article != null || existingArticle || local?.hasContent == true,
                                 wordCount = article?.let(::articleWordCount) ?: local?.wordCount ?: 0,
                                 articleRequestKey = if (article == null) local?.articleRequestKey else null,
                             )
                             val withTags = BookmarkWithTags(row, allTags)
                             pendingRows += withTags
-                            if (article != null) pendingArticles[id] = BookmarkHtmlEntity(id, row.url, article)
+                            if (article != null) {
+                                pendingArticles[id] = BookmarkHtmlEntity(id, row.url, article)
+                                ownedArticleIds += id
+                            }
                             val countsInRecord = mutableMapOf<BookmarkAnnotationEntity, Int>()
                             incoming.annotations.forEach { annotation ->
                                 val entity = annotation.copy(id = 0, bookmarkId = id).toEntity()
@@ -222,26 +226,40 @@ class LibraryBackup(
             }
         }
 
-    private suspend fun snapshot(full: Boolean, includeAnnotations: Boolean): PortableLibrary {
+    private suspend fun writeSnapshot(output: OutputStream, format: BookmarkFileFormat): Int {
+        val full = format == BookmarkFileFormat.ZIP
         val settings = if (full) backupSettings() else null
         return database.withTransaction {
-            val notesByBookmark = if (includeAnnotations) annotations.getAll().groupBy { it.bookmarkId }
+            val notesByBookmark = if (format != BookmarkFileFormat.HTML) annotations.getAll().groupBy { it.bookmarkId }
             else emptyMap()
-            var assetBytes = 0L
-            val rows = bookmarks.getAllWithTags().first().sortedBy { it.bookmark.id }.map { (row, tags) ->
-                val article = if (full && row.hasContent) {
-                    articles.getBookmarkHtml(row.id)?.takeIf { it.url == row.url }?.readableContentHtml
-                } else null
-                val image = if (full) cachedImage(row.imageURL) else null
-                assetBytes += (article?.toByteArray()?.size ?: 0) + (image?.size ?: 0)
-                require(assetBytes <= 48L * 1024 * 1024) { "This library exceeds the ZIP backup size limit." }
+            val rows = bookmarks.getAllWithTags().first().sortedBy { it.bookmark.id }
+            val records = rows.map { (row, tags) ->
                 PortableBookmark(
                     row.url, row.title, row.excerpt, row.author, row.createdAt, row.modified,
-                    tags.map { it.name }, article, image,
-                    notesByBookmark[row.id].orEmpty().map { it.toDomain().copy(id = 0, bookmarkId = 0) },
+                    tags.map { it.name },
+                    annotations = notesByBookmark[row.id].orEmpty().map { it.toDomain().copy(id = 0, bookmarkId = 0) },
                 )
             }
-            PortableLibrary(rows, tags.getAllTags().first().map { it.name }.sorted(), settings)
+            val library = PortableLibrary(records, tags.getAllTags().first().map { it.name }.sorted(), settings)
+            if (full) {
+                BookmarkFiles.ZipBackupWriter(output).use { writer ->
+                    var index = 0
+                    rows.chunked(12).forEach { batch ->
+                        val ids = batch.mapNotNull { it.bookmark.id.takeIf { _ -> it.bookmark.hasContent } }
+                        val htmlById = if (ids.isEmpty()) emptyMap()
+                        else articles.getBookmarkHtmlBatch(ids).associateBy { it.id }
+                        for ((row) in batch) {
+                            currentCoroutineContext().ensureActive()
+                            val article = htmlById[row.id]?.takeIf { it.url == row.url }?.readableContentHtml
+                            writer.writeAssets(index++, article, cachedImage(row.imageURL))
+                        }
+                    }
+                    writer.writeMetadata(library)
+                }
+            } else {
+                BookmarkFiles.write(output, format, library)
+            }
+            rows.size
         }
     }
 

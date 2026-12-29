@@ -75,19 +75,15 @@ class LocalBookmarkLibrary(
         showOnlyHiddenTag: Boolean,
         hiddenTagId: Int?,
         continueReading: Boolean = false,
+        includeAnnotationCount: Boolean = true,
     ): Flow<PagingData<Bookmark>> {
         val query = searchText.trim()
+        val loadPage = if (continueReading) bookmarks::getContinueReadingPagingBookmarks
+        else bookmarks::getFilteredPagingBookmarks
         return Pager(
             config = PagingConfig(pageSize = 30, prefetchDistance = 2, enablePlaceholders = false),
             pagingSourceFactory = {
-                bookmarks.getFilteredPagingBookmarks(
-                    searchText = query,
-                    tagIds = tagIds,
-                    filterByTags = tagIds.isNotEmpty(),
-                    onlyHiddenTag = showOnlyHiddenTag,
-                    hiddenTagId = hiddenTagId,
-                    continueReading = continueReading,
-                )
+                loadPage(query, tagIds, tagIds.isNotEmpty(), showOnlyHiddenTag, hiddenTagId, includeAnnotationCount)
             },
         ).flow.map { page -> page.map { it.toDomainModel() } }
     }

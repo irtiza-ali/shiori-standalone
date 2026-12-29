@@ -118,7 +118,7 @@ the compatibility matrix, and the checks required before a stable release.
 python3 data/src/test/python/test_standalone_integrity.py
 ```
 
-Room v13 stores article annotations alongside bookmarks and reading positions.
+Room v14 stores article annotations alongside bookmarks and reading positions and indexes the Continue reading sort order.
 The upgrade keeps existing offline articles. ZIP backups still use format v1.
 Restoring an offline article recalculates its word count. Reading positions
 are stored on the device.

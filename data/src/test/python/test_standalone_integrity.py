@@ -16,7 +16,7 @@ ROOM = DATA_MODULE / "src/main/java/com/desarrollodroide/data/local/room"
 DATABASE_SOURCE = (ROOM / "database/BookmarksDatabase.kt").read_text()
 V11_SOURCE = (ROOM / "database/Migration10To11.kt").read_text()
 BOOKMARKS_DAO = (ROOM / "dao/BookmarksDao.kt").read_text()
-LATEST_SCHEMA = DATA_MODULE / "schemas/com.desarrollodroide.data.local.room.database.BookmarksDatabase/13.json"
+LATEST_SCHEMA = DATA_MODULE / "schemas/com.desarrollodroide.data.local.room.database.BookmarksDatabase/14.json"
 
 # Schema of the existing version 7 fixture in StandaloneMigrationTest.
 VERSION_SEVEN = """
@@ -115,7 +115,7 @@ class StandaloneIntegrityTest(unittest.TestCase):
         predicate = re.search(r'private const val BOOKMARK_FILTER = """(.*?)"""', BOOKMARKS_DAO, re.S).group(1)
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "library.db"
-            create_fixture(path, 13)
+            create_fixture(path, 14)
             with closing(sqlite3.connect(path)) as db:
                 db.execute("INSERT INTO tags VALUES (3, 'Hidden', 0)")
                 db.execute("""
@@ -135,13 +135,34 @@ class StandaloneIntegrityTest(unittest.TestCase):
                 params["onlyHiddenTag"] = True
                 self.assertEqual(db.execute("SELECT id" + derived, params).fetchall(), [(11,)])
 
+    def test_feed_and_continue_reading_orders_avoid_temporary_sorts(self):
+        columns = re.search(r'private const val PAGE_COLUMNS = """(.*?)"""', BOOKMARKS_DAO, re.S).group(1)
+        predicate = re.search(r'private const val BOOKMARK_FILTER = """(.*?)"""', BOOKMARKS_DAO, re.S).group(1)
+        in_progress = re.search(r'private const val IN_PROGRESS = "(.*?)"', BOOKMARKS_DAO).group(1)
+        normal_order = re.search(r'BOOKMARK_FILTER \+ "( ORDER BY id DESC)"', BOOKMARKS_DAO).group(1)
+        continue_order = re.search(r'IN_PROGRESS \+ "( ORDER BY last_read_at DESC, id DESC)"', BOOKMARKS_DAO).group(1)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "library.db"
+            create_fixture(path, 14)
+            params = dict(searchText="", tagIds=0, filterByTags=False, onlyHiddenTag=False,
+                          hiddenTagId=None, includeAnnotationCount=False)
+            with closing(sqlite3.connect(path)) as db:
+                def plan(clause):
+                    sql = "EXPLAIN QUERY PLAN " + columns + predicate + clause + " LIMIT 30"
+                    return " ".join(row[3] for row in db.execute(sql, params))
+
+                self.assertNotIn("TEMP B-TREE", plan(normal_order))
+                continue_plan = plan(in_progress + continue_order)
+                self.assertNotIn("TEMP B-TREE", continue_plan)
+                self.assertIn("index_bookmarks_has_content_last_read_at_id", continue_plan)
+
     def test_upgrades_preserve_bookmarks_articles_and_tags(self):
-        for version in (7, 8, 9, 10, 11, 12):
+        for version in (7, 8, 9, 10, 11, 12, 13):
             with self.subTest(version=version), tempfile.TemporaryDirectory() as folder:
                 path = Path(folder) / "library.db"
                 create_fixture(path, version)
                 with closing(sqlite3.connect(path)) as db:
-                    migrate(db, 13)
+                    migrate(db, 14)
                 with closing(sqlite3.connect(path)) as db:
                     self.assert_saved_library(db)
                     schema = json.loads(LATEST_SCHEMA.read_text())["database"]
@@ -161,7 +182,7 @@ class StandaloneIntegrityTest(unittest.TestCase):
     def test_deleting_a_bookmark_cascades_and_normalized_urls_are_indexed(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "library.db"
-            create_fixture(path, 13)
+            create_fixture(path, 14)
             with closing(sqlite3.connect(path)) as db:
                 db.execute("PRAGMA foreign_keys=ON")
                 self.assertEqual(db.execute("PRAGMA foreign_key_check").fetchall(), [])
@@ -178,7 +199,7 @@ class StandaloneIntegrityTest(unittest.TestCase):
     def test_interrupted_replacement_rolls_back_after_process_exit(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "library.db"
-            create_fixture(path, 13)
+            create_fixture(path, 14)
             program = f"""
 import os
 import sqlite3
@@ -197,7 +218,7 @@ os._exit(47)
     def test_committed_edit_survives_abrupt_exit(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "library.db"
-            create_fixture(path, 13)
+            create_fixture(path, 14)
             program = """
 import os
 import sqlite3
@@ -216,7 +237,7 @@ os._exit(48)
         mark_saved = re.search(r'@Query\("([^"]+)"\)\s*suspend fun markArticleSaved', BOOKMARKS_DAO).group(1)
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "library.db"
-            create_fixture(path, 13)
+            create_fixture(path, 14)
             with closing(sqlite3.connect(path)) as db:
                 db.execute("UPDATE bookmarks SET articleRequestKey = 'superseded' WHERE id = 10")
                 db.commit()

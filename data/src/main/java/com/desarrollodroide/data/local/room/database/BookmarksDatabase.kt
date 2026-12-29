@@ -23,7 +23,7 @@ import com.desarrollodroide.data.website.articleWordCount
 
 @Database(
     entities = [BookmarkEntity::class, TagEntity::class, BookmarkHtmlEntity::class, BookmarkTagCrossRef::class, BookmarkAnnotationEntity::class],
-    version = 13
+    version = 14
 )
 abstract class BookmarksDatabase : RoomDatabase() {
 
@@ -142,6 +142,12 @@ abstract class BookmarksDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_bookmarks_has_content_last_read_at_id ON bookmarks (has_content ASC, last_read_at DESC, id DESC)")
+            }
+        }
+
         fun create(context: Context): BookmarksDatabase {
             return Room.databaseBuilder(
                 context,
@@ -160,6 +166,7 @@ abstract class BookmarksDatabase : RoomDatabase() {
                     MIGRATION_10_11,
                     MIGRATION_11_12,
                     MIGRATION_12_13,
+                    MIGRATION_13_14,
                 )
                 .logQueriesIf(BuildConfig.DEBUG)
                 .build()

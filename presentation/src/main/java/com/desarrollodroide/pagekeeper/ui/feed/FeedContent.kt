@@ -202,14 +202,12 @@ fun FeedContent(
         // reaching for it.
         var scrollingUp by remember { mutableStateOf(false) }
         LaunchedEffect(gridState) {
-            var previousIndex = gridState.firstVisibleItemIndex
-            var previousOffset = gridState.firstVisibleItemScrollOffset
+            var previous = scrollPositionKey(gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset)
             snapshotFlow {
-                gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset
-            }.collect { (index, offset) ->
-                scrollingUp = movedTowardsTop(index, offset, previousIndex, previousOffset)
-                previousIndex = index
-                previousOffset = offset
+                scrollPositionKey(gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset)
+            }.collect { position ->
+                scrollingUp = position < previous
+                previous = position
             }
         }
 
@@ -276,4 +274,7 @@ internal fun movedTowardsTop(
     offset: Int,
     previousIndex: Int,
     previousOffset: Int,
-): Boolean = if (index != previousIndex) index < previousIndex else offset < previousOffset
+): Boolean = scrollPositionKey(index, offset) < scrollPositionKey(previousIndex, previousOffset)
+
+private fun scrollPositionKey(index: Int, offset: Int): Long =
+    (index.toLong() shl 32) or (offset.toLong() and 0xFFFF_FFFFL)

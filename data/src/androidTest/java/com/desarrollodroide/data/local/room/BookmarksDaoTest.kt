@@ -106,7 +106,7 @@ class BookmarksDaoTest {
             assertEquals(0, dao.updateReadingPosition(1, "https://example.com/old", 0.8f, 30L))
             assertEquals(article.copy(readingProgress = 0.25f, lastReadAt = 20L), dao.getBookmarkById(1))
             assertEquals(2, dao.countShown("", emptyList(), false, false, null, continueReading = true).first())
-            val page = dao.getFilteredPagingBookmarks("", emptyList(), false, false, null, continueReading = true)
+            val page = dao.getContinueReadingPagingBookmarks("", emptyList(), false, false, null)
                 .load(PagingSource.LoadParams.Refresh(null, 30, false)) as PagingSource.LoadResult.Page
             assertEquals(listOf(1, 2), page.data.map { it.bookmark.id })
             dao.clearArticle(1)

@@ -4,6 +4,8 @@ import com.desarrollodroide.model.SERVER_TIMESTAMP
 import com.google.gson.JsonElement
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
+import com.google.gson.stream.JsonWriter
+import com.google.gson.stream.JsonReader
 import com.desarrollodroide.model.BookmarkAnnotation
 import com.desarrollodroide.model.HighlightColor
 import com.desarrollodroide.model.serverTimestampNow
@@ -69,6 +71,7 @@ internal object BookmarkFiles {
     fun read(
         input: InputStream,
         tempDirectory: File? = null,
+        prepareBookmark: (PortableBookmark) -> PortableBookmark = { it },
         checkActive: () -> Unit = {},
     ): Pair<BookmarkFileFormat, PortableLibrary> =
         input.buffered().use { source ->
@@ -89,7 +92,7 @@ internal object BookmarkFiles {
                     temporary.outputStream().buffered().use { output ->
                         source.copyBounded(output, MAX_ARCHIVE + 8 * 1024 * 1024, checkActive)
                     }
-                    BookmarkFileFormat.ZIP to readZip(temporary, checkActive)
+                    BookmarkFileFormat.ZIP to readZip(temporary, prepareBookmark, checkActive)
                 } finally {
                     temporary.delete()
                 }
@@ -102,7 +105,7 @@ internal object BookmarkFiles {
                 val text = bytes.toString(if (utf16) Charsets.UTF_16 else Charsets.UTF_8)
                     .trimStart('\uFEFF', ' ', '\r', '\n', '\t')
                 when {
-                    text.startsWith("{") -> BookmarkFileFormat.JSON to readJson(text) { null }
+                    text.startsWith("{") -> BookmarkFileFormat.JSON to readJson(text, prepareBookmark) { null }
                     text.startsWith("<") -> BookmarkFileFormat.HTML to readHtml(bytes, checkActive)
                     else -> throw IllegalArgumentException("Choose a bookmark HTML file or a Shiori Standalone backup.")
                 }
@@ -113,8 +116,22 @@ internal object BookmarkFiles {
         require(library.bookmarks.size <= MAX_BOOKMARKS) { "Too many bookmarks for one file." }
         when (format) {
             BookmarkFileFormat.HTML -> output.write(documentBytes(writeHtml(library)))
-            BookmarkFileFormat.JSON -> output.write(documentBytes(writeJson(library)))
-            BookmarkFileFormat.ZIP -> writeZip(output, library)
+            BookmarkFileFormat.JSON -> writeJson(BoundedOutput(output, MAX_DOCUMENT), library)
+            BookmarkFileFormat.ZIP -> {
+                // Validate every entry before writing to the destination.
+                val temporary = File.createTempFile("shiori-zip-export-", ".tmp")
+                try {
+                    ZipBackupWriter(temporary.outputStream().buffered()).use { writer ->
+                        library.bookmarks.forEachIndexed { index, bookmark ->
+                            writer.writeAssets(index, bookmark.article, bookmark.image)
+                        }
+                        writer.writeMetadata(library)
+                    }
+                    output.use { destination -> temporary.inputStream().use { it.copyTo(destination) } }
+                } finally {
+                    temporary.delete()
+                }
+            }
         }
     }
 
@@ -208,89 +225,189 @@ internal object BookmarkFiles {
         appendLine("</DL><p>")
     }
 
-    private fun writeJson(library: PortableLibrary, zipped: Boolean = false): String = JsonObject().apply {
-        addProperty("format", FORMAT)
-        addProperty("version", VERSION)
-        if (!zipped) add("tags", jsonStrings(library.tags))
-        val records = JsonArray()
+    private fun writeJson(output: OutputStream, library: PortableLibrary, zipped: Boolean = false, assets: Map<Int, Int> = emptyMap()) {
+        require(library.bookmarks.size <= MAX_BOOKMARKS) { "Too many bookmarks for one file." }
+        val writer = JsonWriter(output.bufferedWriter(Charsets.UTF_8))
+        writer.beginObject()
+        writer.name("format").value(FORMAT)
+        writer.name("version").value(VERSION)
+        if (!zipped) {
+            writer.name("tags").beginArray()
+            library.tags.forEach { writer.value(it) }
+            writer.endArray()
+        }
+        writer.name("bookmarks").beginArray()
         library.bookmarks.forEachIndexed { index, bookmark ->
-            val record = JsonObject().apply {
-                addProperty("url", bookmark.url)
-                addProperty("title", bookmark.title)
-                addProperty("excerpt", bookmark.excerpt)
-                addProperty("author", bookmark.author)
-                addProperty("created", bookmark.created)
-                addProperty("modified", bookmark.modified)
-                add("tags", jsonStrings(bookmark.tags))
-                if (bookmark.annotations.isNotEmpty()) {
-                    add("annotations", JsonArray().apply { bookmark.annotations.forEach { add(it.toJson()) } })
+            writer.beginObject()
+            writer.name("url").value(bookmark.url)
+            writer.name("title").value(bookmark.title)
+            writer.name("excerpt").value(bookmark.excerpt)
+            writer.name("author").value(bookmark.author)
+            writer.name("created").value(bookmark.created)
+            writer.name("modified").value(bookmark.modified)
+            writer.name("tags").beginArray()
+            bookmark.tags.forEach { writer.value(it) }
+            writer.endArray()
+            if (bookmark.annotations.isNotEmpty()) {
+                writer.name("annotations").beginArray()
+                bookmark.annotations.forEach { annotation ->
+                    writer.beginObject()
+                    annotation.startOffset?.let { writer.name("startOffset").value(it) }
+                    annotation.endOffset?.let { writer.name("endOffset").value(it) }
+                    annotation.quote?.let { writer.name("quote").value(it) }
+                    annotation.prefixContext?.let { writer.name("prefixContext").value(it) }
+                    annotation.suffixContext?.let { writer.name("suffixContext").value(it) }
+                    annotation.color?.let { writer.name("color").value(it.name) }
+                    annotation.note?.let { writer.name("note").value(it) }
+                    writer.name("createdAt").value(annotation.createdAt)
+                    writer.name("updatedAt").value(annotation.updatedAt)
+                    writer.endObject()
                 }
-                if (zipped && bookmark.article != null) addProperty("article", "articles/${index + 1}.html")
-                if (zipped && bookmark.image != null) addProperty("image", "images/${index + 1}.img")
+                writer.endArray()
             }
-            records.add(record)
+            val flags = assets[index] ?: 0
+            if (flags and HAS_ARTICLE != 0) writer.name("article").value("articles/${index + 1}.html")
+            if (flags and HAS_IMAGE != 0) writer.name("image").value("images/${index + 1}.img")
+            writer.endObject()
         }
-        add("bookmarks", records)
-    }.toString()
-
-    private fun readJson(text: String, payload: (String) -> ByteArray?): PortableLibrary {
-        val root = parseObject(text)
-        checkVersion(root)
-        val rows = root.get("bookmarks")?.requireArray("bookmarks")
-            ?: throw IllegalArgumentException("Missing bookmarks.")
-        require(rows.size() <= MAX_BOOKMARKS) { "Too many bookmarks for one file." }
-        val bookmarks = rows.mapNotNull { element ->
-            val row = element.requireObject("bookmark")
-            val url = portableUrl(row.string("url"), allowUserInfo = true) ?: return@mapNotNull null
-            val article = row.string("article").takeIf(String::isNotEmpty)?.let {
-                require(it.startsWith("articles/")) { "Invalid offline article path." }
-                requireNotNull(payload(it)) { "An offline article is missing from this backup." }.toString(Charsets.UTF_8)
-            }
-            val image = row.string("image").takeIf(String::isNotEmpty)?.let {
-                require(it.startsWith("images/")) { "Invalid image path." }
-                requireNotNull(payload(it)) { "An image is missing from this backup." }
-            }
-            PortableBookmark(
-                url, row.string("title"), row.string("excerpt"), row.string("author"),
-                row.string("created"), row.string("modified"), row.strings("tags"), article, image,
-                row.get("annotations")?.takeUnless { it.isJsonNull }?.requireArray("annotations")
-                    ?.map { it.requireObject("annotation").toBookmarkAnnotation() }.orEmpty(),
-            )
-        }
-        return PortableLibrary(bookmarks, root.strings("tags"), skipped = rows.size() - bookmarks.size)
+        writer.endArray()
+        writer.endObject()
+        // The enclosing ZIP entry owns the stream.
+        writer.flush()
     }
 
-    private fun writeZip(output: OutputStream, library: PortableLibrary) {
-        val metadata = mapOf(
-            "manifest.json" to """{"format":"$FORMAT","version":$VERSION}""".toByteArray(),
-            "bookmarks.json" to documentBytes(writeJson(library, zipped = true)),
-            "tags.json" to documentBytes(jsonStrings(library.tags).toString()),
-            "settings.json" to documentBytes((library.settings ?: JsonObject()).toString()),
-        )
-        val assetsSize = library.bookmarks.sumOf { bookmark ->
-            val articleSize = bookmark.article?.toByteArray()?.size ?: 0
-            val imageSize = bookmark.image?.size ?: 0
-            require(articleSize <= MAX_ARTICLE && imageSize <= MAX_IMAGE) { "A saved article or image exceeds the file size limit." }
-            articleSize.toLong() + imageSize
-        }
-        require(assetsSize + metadata.values.sumOf { it.size.toLong() } <= MAX_ARCHIVE) {
-            "This backup exceeds the file size limit."
-        }
-        ZipOutputStream(output).use { zip ->
-            fun entry(name: String, bytes: ByteArray) {
-                zip.putNextEntry(ZipEntry(name))
-                zip.write(bytes)
-                zip.closeEntry()
+    private fun readJson(
+        text: String,
+        prepareBookmark: (PortableBookmark) -> PortableBookmark,
+        payload: (String) -> ByteArray?,
+    ): PortableLibrary {
+        val bookmarks = mutableListOf<PortableBookmark>()
+        val header = JsonObject()
+        var tags = emptyList<String>()
+        var skipped = 0
+        var sawBookmarks = false
+        JsonReader(text.reader()).use { reader ->
+            reader.beginObject()
+            while (reader.hasNext()) {
+                when (val name = reader.nextName()) {
+                    "format", "version" -> header.add(name, JsonParser.parseReader(reader))
+                    "tags" -> tags = JsonParser.parseReader(reader).requireArray(name).map { it.requireString("tag") }
+                    "bookmarks" -> {
+                        require(!sawBookmarks) { "Duplicate bookmarks field." }
+                        require(reader.peek() == com.google.gson.stream.JsonToken.BEGIN_ARRAY) {
+                            "Expected a JSON array for bookmarks."
+                        }
+                        sawBookmarks = true
+                        reader.beginArray()
+                        while (reader.hasNext()) {
+                            require(bookmarks.size + skipped < MAX_BOOKMARKS) { "Too many bookmarks for one file." }
+                            val row = JsonParser.parseReader(reader).requireObject("bookmark")
+                            val url = portableUrl(row.string("url"), allowUserInfo = true)
+                            if (url == null) {
+                                skipped++
+                                continue
+                            }
+                            val article = row.string("article").takeIf(String::isNotEmpty)?.let {
+                                require(it.startsWith("articles/")) { "Invalid offline article path." }
+                                requireNotNull(payload(it)) { "An offline article is missing from this backup." }.toString(Charsets.UTF_8)
+                            }
+                            val image = row.string("image").takeIf(String::isNotEmpty)?.let {
+                                require(it.startsWith("images/")) { "Invalid image path." }
+                                requireNotNull(payload(it)) { "An image is missing from this backup." }
+                            }
+                            bookmarks += prepareBookmark(PortableBookmark(
+                                url, row.string("title"), row.string("excerpt"), row.string("author"),
+                                row.string("created"), row.string("modified"), row.strings("tags"), article, image,
+                                row.get("annotations")?.takeUnless { it.isJsonNull }?.requireArray("annotations")
+                                    ?.map { it.requireObject("annotation").toBookmarkAnnotation() }.orEmpty(),
+                            ))
+                        }
+                        reader.endArray()
+                    }
+                    else -> reader.skipValue()
+                }
             }
-            metadata.forEach { (name, bytes) -> entry(name, bytes) }
-            library.bookmarks.forEachIndexed { index, bookmark ->
-                bookmark.article?.let { entry("articles/${index + 1}.html", it.toByteArray()) }
-                bookmark.image?.let { entry("images/${index + 1}.img", it) }
+            reader.endObject()
+            require(reader.peek() == com.google.gson.stream.JsonToken.END_DOCUMENT) { "Unexpected content after the backup." }
+        }
+        checkVersion(header)
+        require(sawBookmarks) { "Missing bookmarks." }
+        return PortableLibrary(bookmarks, tags, skipped = skipped)
+    }
+
+    internal class ZipBackupWriter(output: OutputStream) : java.io.Closeable {
+        private val zip = ZipOutputStream(output)
+        private val assets = mutableMapOf<Int, Int>()
+        private var archiveBytes = 0L
+
+        fun writeAssets(index: Int, article: String?, image: ByteArray?) {
+            var flags = 0
+            article?.let {
+                entry("articles/${index + 1}.html", MAX_ARTICLE) { output ->
+                    val writer = output.bufferedWriter(Charsets.UTF_8)
+                    writer.write(it)
+                    writer.flush()
+                }
+                flags = flags or HAS_ARTICLE
             }
+            image?.let {
+                entry("images/${index + 1}.img", MAX_IMAGE) { output -> output.write(it) }
+                flags = flags or HAS_IMAGE
+            }
+            if (flags != 0) assets[index] = flags
+        }
+
+        fun writeMetadata(library: PortableLibrary) {
+            entry("manifest.json", MAX_DOCUMENT) {
+                it.write("""{"format":"$FORMAT","version":$VERSION}""".toByteArray())
+            }
+            entry("bookmarks.json", MAX_DOCUMENT) { writeJson(it, library, zipped = true, assets = assets) }
+            entry("tags.json", MAX_DOCUMENT) { it.write(documentBytes(jsonStrings(library.tags).toString())) }
+            entry("settings.json", MAX_DOCUMENT) { it.write(documentBytes((library.settings ?: JsonObject()).toString())) }
+        }
+
+        private fun entry(name: String, limit: Int, write: (OutputStream) -> Unit) {
+            zip.putNextEntry(ZipEntry(name))
+            write(BoundedOutput(zip, limit) { bytes ->
+                archiveBytes += bytes
+                require(archiveBytes <= MAX_ARCHIVE) { "This backup exceeds the file size limit." }
+            })
+            zip.closeEntry()
+        }
+
+        override fun close() = zip.close()
+    }
+
+    private class BoundedOutput(
+        private val output: OutputStream,
+        private var remaining: Int,
+        private val onWrite: (Int) -> Unit = {},
+    ) : OutputStream() {
+        override fun write(value: Int) {
+            reserve(1)
+            output.write(value)
+        }
+
+        override fun write(bytes: ByteArray, offset: Int, length: Int) {
+            reserve(length)
+            output.write(bytes, offset, length)
+        }
+
+        private fun reserve(length: Int) {
+            require(length <= remaining) { "A backup entry exceeds the file size limit." }
+            remaining -= length
+            onWrite(length)
         }
     }
 
-    private fun readZip(file: File, checkActive: () -> Unit): PortableLibrary = ZipFile(file).use { zip ->
+    private const val HAS_ARTICLE = 1
+    private const val HAS_IMAGE = 2
+
+    private fun readZip(
+        file: File,
+        prepareBookmark: (PortableBookmark) -> PortableBookmark,
+        checkActive: () -> Unit,
+    ): PortableLibrary = ZipFile(file).use { zip ->
         val files = mutableMapOf<String, ZipEntry>()
         var remaining = MAX_ARCHIVE.toLong()
         for (entry in zip.entries()) {
@@ -322,7 +439,7 @@ internal object BookmarkFiles {
         checkVersion(parseObject(text("manifest.json")))
         val tags = parseJson(text("tags.json")).requireArray("tags").map { it.requireString("tag") }
         val settings = parseObject(text("settings.json"))
-        val library = readJson(text("bookmarks.json")) { name -> files.remove(name)?.let(::readEntry) }
+        val library = readJson(text("bookmarks.json"), prepareBookmark) { name -> files.remove(name)?.let(::readEntry) }
         // Even entries for links skipped by the importer must be intact.
         files.values.forEach { readEntry(it) }
         library.copy(tags = tags, settings = settings)
@@ -382,18 +499,6 @@ internal fun portableUrl(value: String, allowUserInfo: Boolean = false): String?
         ftp.rawQuery?.let { append('?').append(it) }
         ftp.rawFragment?.let { append('#').append(it) }
     }
-}
-
-private fun BookmarkAnnotation.toJson() = JsonObject().apply {
-    startOffset?.let { addProperty("startOffset", it) }
-    endOffset?.let { addProperty("endOffset", it) }
-    quote?.let { addProperty("quote", it) }
-    prefixContext?.let { addProperty("prefixContext", it) }
-    suffixContext?.let { addProperty("suffixContext", it) }
-    color?.let { addProperty("color", it.name) }
-    note?.let { addProperty("note", it) }
-    addProperty("createdAt", createdAt)
-    addProperty("updatedAt", updatedAt)
 }
 
 private fun JsonObject.toBookmarkAnnotation(): BookmarkAnnotation {

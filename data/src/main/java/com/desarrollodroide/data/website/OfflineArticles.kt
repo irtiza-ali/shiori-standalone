@@ -201,13 +201,13 @@ class OfflineArticleWorker(context: Context, params: WorkerParameters) :
                         missingOnly = inputData.getBoolean(MISSING_ONLY, false),
                     )
                 }
-                val html = try {
-                    ArticleExtractor.extractOffline(document, client::offlineImage)
+                val extracted = try {
+                    ArticleExtractor.extractOfflineWithWordCount(document, client::offlineImage)
                 } catch (_: WebsiteUnavailable) {
-                    ArticleExtractor.extractOffline(client.publishedArticle(document), client::offlineImage)
+                    ArticleExtractor.extractOfflineWithWordCount(client.publishedArticle(document), client::offlineImage)
                 }
                 ensureActive()
-                storeArticle(database, id, key, row.url, html)
+                storeArticle(database, id, key, row.url, extracted.html, extracted.wordCount)
                 Result.success()
             } catch (_: WebsiteUnavailable) {
                 Result.failure()
@@ -219,11 +219,17 @@ class OfflineArticleWorker(context: Context, params: WorkerParameters) :
         }
 }
 
-internal suspend fun storeArticle(database: BookmarksDatabase, id: Int, key: String, url: String, html: String) =
-    withContext(Dispatchers.Default) {
-        val wordCount = articleWordCount(html)
+internal suspend fun storeArticle(
+    database: BookmarksDatabase,
+    id: Int,
+    key: String,
+    url: String,
+    html: String,
+    wordCount: Int? = null,
+) = withContext(Dispatchers.Default) {
+        val words = wordCount ?: articleWordCount(html)
         database.withTransaction {
-            if (database.bookmarksDao().markArticleSaved(id, key, wordCount) == 1) {
+            if (database.bookmarksDao().markArticleSaved(id, key, words) == 1) {
                 database.bookmarkHtmlDao().insertOrUpdate(BookmarkHtmlEntity(id, url, html))
             }
         }

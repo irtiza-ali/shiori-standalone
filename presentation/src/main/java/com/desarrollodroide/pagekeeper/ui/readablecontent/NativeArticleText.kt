@@ -12,8 +12,6 @@ import android.text.SpannableString
 import android.text.Spanned
 import android.text.Spannable
 import android.text.method.ArrowKeyMovementMethod
-import android.text.style.BackgroundColorSpan
-import android.text.style.ForegroundColorSpan
 import android.text.style.ClickableSpan
 import android.text.style.LineHeightSpan
 import android.view.MotionEvent
@@ -36,7 +34,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -57,7 +54,11 @@ import com.desarrollodroide.data.website.prepareArticleForReading
 import com.desarrollodroide.pagekeeper.extensions.openUrlInBrowser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.filterNotNull
 import kotlin.math.roundToInt
 
 /**
@@ -95,43 +96,57 @@ internal fun NativeArticleText(
     val maxImageHeight = with(LocalDensity.current) { 240.dp.roundToPx() }
     var viewportWidth by remember { mutableIntStateOf(0) }
     val imageWidth = (viewportWidth - 2 * horizontalPadding).coerceAtLeast(0)
-    val article by produceState<Spanned?>(null, html, style.showImages, style.paragraphGap) {
+    val document by produceState<NativeArticleDocument?>(null, html, style.showImages) {
         value = withContext(Dispatchers.Default) {
-            formatArticleText(
+            val gap = ParagraphGap(style.paragraphGap)
+            val text = formatArticleText(
                 prepareArticleForReading(html, forNativeText = true, showImages = style.showImages),
-                style.paragraphGap,
+                gap,
             )
+            NativeArticleDocument(text, text.toString(), gap)
         }
     }
+    val article = document?.text
+    val viewport = remember(article) { MutableStateFlow<IntRange?>(null) }
     val images by produceState<ArticleImageBatch?>(null, article, imageWidth, maxImageHeight, resources) {
         val content = article ?: return@produceState
         if (imageWidth <= 0 || !style.showImages) return@produceState
         val sources = content.getSpans(0, content.length, ImageSpan::class.java)
         if (sources.isEmpty()) return@produceState
-        // Let the article paint before decoding bitmaps. These replace spans at the same offsets.
-        withFrameNanos { }
-        value = withContext(Dispatchers.Default) {
-            var bytesLeft = 12 * 1024 * 1024
-            val decoded = sources.mapNotNull { span ->
-                ensureActive()
-                val bitmap = articleDrawable(span.source ?: return@mapNotNull null, resources, imageWidth, maxImageHeight, bytesLeft)
-                    ?: return@mapNotNull null
-                bytesLeft -= bitmap.bitmap.allocationByteCount
-                ArticleImage(span, bitmap)
+        val decoded = mutableListOf<ArticleImage>()
+        val attempted = mutableSetOf<ImageSpan>()
+        var bytesLeft = 12 * 1024 * 1024
+        viewport.filterNotNull().conflate().collect { visible ->
+            val candidates = sources.filter { it !in attempted && content.getSpanStart(it) in visible }
+            if (candidates.isEmpty() || bytesLeft < 4) return@collect
+            val newImages = withContext(Dispatchers.Default) {
+                candidates.mapNotNull { span ->
+                    ensureActive()
+                    val bitmap = articleDrawable(
+                        span.source ?: return@mapNotNull null, resources, imageWidth, maxImageHeight, bytesLeft,
+                    ) ?: return@mapNotNull null
+                    bytesLeft -= bitmap.bitmap.allocationByteCount
+                    ArticleImage(span, bitmap)
+                }
             }
-            ArticleImageBatch(content, decoded)
+            attempted.addAll(candidates)
+            if (newImages.isNotEmpty()) {
+                decoded.addAll(newImages)
+                value = ArticleImageBatch(content, decoded.toList())
+            }
         }
     }
     val anchors by produceState<Pair<Spanned, List<AnchoredAnnotation>>?>(
-        null, article, annotations, style.background, colors.surface,
+        null, document, annotations, style.background, colors.surface,
     ) {
-        val content = article ?: return@produceState
+        val source = document ?: return@produceState
+        val content = source.text
         if (annotations.none { it.isHighlight }) {
             value = content to emptyList()
             return@produceState
         }
         value = withContext(Dispatchers.Default) {
-            val text = content.toString()
+            val text = source.plainText
             content to annotations.mapNotNull { annotation ->
                 val color = annotation.color ?: return@mapNotNull null
                 val range = annotationRange(text, annotation) ?: return@mapNotNull null
@@ -140,11 +155,14 @@ internal fun NativeArticleText(
         }
     }
     val query = search.query
-    val matches by produceState<NativeMatches?>(null, article, query) {
+    val matches by produceState<NativeMatches?>(null, document, query) {
         value = null
-        val text = article ?: return@produceState
+        val source = document ?: return@produceState
         if (query.isNotBlank()) {
-            value = withContext(Dispatchers.Default) { NativeMatches(text, query, articleMatches(text.toString(), query)) }
+            delay(100)
+            value = withContext(Dispatchers.Default) {
+                NativeMatches(source.text, query, articleMatches(source.plainText, query) { ensureActive() })
+            }
         }
     }
     val textSizePx = with(LocalDensity.current) { (18f * fontSizePercent / 100f).sp.toPx() }
@@ -199,13 +217,16 @@ internal fun NativeArticleText(
                     textView.tag = article
                     textView.setText(article, TextView.BufferType.SPANNABLE)
                 }
+                scrollView.onVisibleArticleRange = { viewport.value = it }
+                scrollView.reportVisibleArticleRange()
+                document?.gap?.let { gap -> scrollView.updateParagraphGap(gap, style.paragraphGap) }
                 scrollView.applyImages(images?.takeIf { it.article === article })
                 textView.applyHighlights(anchors?.takeIf { it.first === article }?.second.orEmpty())
                 val finder = scrollView.getTag(com.desarrollodroide.pagekeeper.R.id.article_finder) as NativeArticleFind
                 finder.update(
                     matches?.takeIf { it.article === article && it.query == query },
-                    colors.secondaryContainer.toArgb(), colors.onSecondaryContainer.toArgb(),
-                    colors.primary.toArgb(), colors.onPrimary.toArgb(),
+                    colors.primary.copy(alpha = 0.30f).toArgb(),
+                    colors.tertiary.copy(alpha = 0.48f).toArgb(),
                 )
             },
         )
@@ -215,6 +236,9 @@ internal fun NativeArticleText(
     }
 }
 
+private data class NativeArticleDocument(val text: Spanned, val plainText: String, val gap: ParagraphGap)
+private class ParagraphGap(var fraction: Float)
+
 private data class ArticleImage(val placeholder: ImageSpan, val drawable: BitmapDrawable)
 private data class ArticleImageBatch(val article: Spanned, val images: List<ArticleImage>)
 
@@ -222,7 +246,7 @@ private data class ArticleImageBatch(val article: Spanned, val images: List<Arti
 @SuppressLint("ViewConstructor")
 private class ArticleScrollView(
     context: Context,
-    private val textView: TextView,
+    private val textView: NativeArticleHighlights,
     private val savedPosition: FloatArray,
     private val onProgress: (Float) -> Unit,
     private val onPositionChanged: (Float) -> Unit,
@@ -231,7 +255,8 @@ private class ArticleScrollView(
     private var scrolledArticle = false
     private var imageAnchor: Pair<Int, Int>? = null
     private var appliedImages: ArticleImageBatch? = null
-    private val installedSpans = mutableListOf<ImageSpan>()
+    private val installedSpans = mutableMapOf<ImageSpan, ImageSpan>()
+    var onVisibleArticleRange: ((IntRange) -> Unit)? = null
 
     init {
         outlineProvider = ViewOutlineProvider.BOUNDS
@@ -244,27 +269,39 @@ private class ArticleScrollView(
     fun applyImages(batch: ArticleImageBatch?) {
         if (batch == null || batch === appliedImages) return
         val text = textView.text as? Spannable ?: return
-        if (batch.images.isEmpty()) return
-        if (scrolledArticle || appliedImages != null) {
-            textView.layout?.let { layout ->
-                val top = scrollY - textView.totalPaddingTop
-                val line = layout.getLineForVertical(top)
-                imageAnchor = layout.getLineStart(line) to (top - layout.getLineTop(line))
-            }
-        }
-        installedSpans.forEach(text::removeSpan)
-        installedSpans.clear()
+        if (appliedImages?.article !== batch.article) installedSpans.clear()
+        if (scrolledArticle || appliedImages != null) captureReflowAnchor()
         for ((placeholder, drawable) in batch.images) {
+            val installed = installedSpans[placeholder]
+            if (installed?.drawable === drawable) continue
             val start = batch.article.getSpanStart(placeholder)
             val end = batch.article.getSpanEnd(placeholder)
             if (start < 0 || end > text.length) continue
-            text.removeSpan(placeholder)
+            text.removeSpan(installed ?: placeholder)
             val span = ImageSpan(drawable, placeholder.source.orEmpty())
             text.setSpan(span, start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            installedSpans += span
+            installedSpans[placeholder] = span
         }
         appliedImages = batch
         requestLayout()
+    }
+
+    fun updateParagraphGap(gap: ParagraphGap, fraction: Float) {
+        if (gap.fraction == fraction) return
+        captureReflowAnchor()
+        gap.fraction = fraction
+        // TextView rebuilds its layout while keeping the existing characters and image spans.
+        textView.setText(textView.text, TextView.BufferType.SPANNABLE)
+        requestLayout()
+    }
+
+    private fun captureReflowAnchor() {
+        if (imageAnchor != null) return
+        textView.layout?.let { layout ->
+            val top = scrollY - textView.totalPaddingTop
+            val line = layout.getLineForVertical(top)
+            imageAnchor = layout.getLineStart(line) to (top - layout.getLineTop(line))
+        }
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
@@ -285,16 +322,29 @@ private class ArticleScrollView(
             scrollTo(0, target)
         }
         layingOut = false
+        textView.updateViewport(scrollY, height)
+        reportVisibleArticleRange()
         reportProgress()
     }
 
     override fun onScrollChanged(x: Int, y: Int, oldX: Int, oldY: Int) {
         super.onScrollChanged(x, y, oldX, oldY)
+        textView.updateViewport(y, height)
+        reportVisibleArticleRange()
         reportProgress()
         if (!layingOut && textView.tag != null && textView.height > height) {
             scrolledArticle = true
             onPositionChanged(savedPosition[0])
         }
+    }
+
+    fun reportVisibleArticleRange() {
+        if (layingOut || textView.isLayoutRequested || height <= 0) return
+        val layout = textView.layout ?: return
+        val top = scrollY - textView.totalPaddingTop
+        val first = layout.getLineForVertical(top - height)
+        val last = layout.getLineForVertical(top + height * 2)
+        onVisibleArticleRange?.invoke(layout.getLineStart(first) until layout.getLineEnd(last))
     }
 
     private fun reportProgress() {
@@ -305,7 +355,7 @@ private class ArticleScrollView(
     }
 }
 
-private fun formatArticleText(html: String, paragraphGap: Float): Spanned {
+private fun formatArticleText(html: String, paragraphGap: ParagraphGap): Spanned {
     val flags = HtmlCompat.FROM_HTML_MODE_COMPACT
     val parsed = HtmlCompat.fromHtml(
         html,
@@ -323,7 +373,7 @@ private fun formatArticleText(html: String, paragraphGap: Float): Spanned {
                 val paragraphEnd = index + 1
                 val gap = LineHeightSpan { _, _, end, _, _, metrics ->
                     if (end == paragraphEnd) {
-                        val extra = ((metrics.descent - metrics.ascent) * paragraphGap).roundToInt()
+                        val extra = ((metrics.descent - metrics.ascent) * paragraphGap.fraction).roundToInt()
                         metrics.descent += extra
                         metrics.bottom += extra
                     }
@@ -406,65 +456,37 @@ private data class NativeMatches(val article: Spanned, val query: String, val ra
 
 private class NativeArticleFind(
     private val scrollView: ScrollView,
-    private val textView: TextView,
+    private val textView: NativeArticleHighlights,
     private val search: ReaderSearch,
 ) {
     private var result: NativeMatches? = null
-    private var buffer: Spannable? = null
-    private var colors = emptyList<Int>()
     private var active = 0
-    private val highlights = mutableListOf<Pair<BackgroundColorSpan, ForegroundColorSpan>>()
+    private var background = 0
+    private var activeBackground = 0
 
-    fun update(matches: NativeMatches?, background: Int, foreground: Int, activeBackground: Int, activeForeground: Int) {
-        val text = textView.text as? Spannable
-        val palette = listOf(background, foreground, activeBackground, activeForeground)
-        if (result === matches && buffer === text && colors == palette) return
-        val sameMatches = result === matches && buffer === text
-        buffer?.let { previous ->
-            highlights.forEach { (bg, fg) ->
-                previous.removeSpan(bg)
-                previous.removeSpan(fg)
-            }
-        }
-        highlights.clear()
-        if (!sameMatches) active = 0
-        buffer = text
+    fun update(matches: NativeMatches?, background: Int, activeBackground: Int) {
+        val changed = result !== matches
+        if (!changed && this.background == background && this.activeBackground == activeBackground) return
+        if (changed) active = 0
         result = matches
-        colors = palette
-        val count = matches?.ranges?.size ?: 0
-        repeat(count) { index ->
-            highlights += highlight(index)
-        }
-        search.report(active, count)
-        if (!sameMatches && count > 0) scrollToMatch()
+        this.background = background
+        this.activeBackground = activeBackground
+        showMatches()
+        if (changed && matches?.ranges?.isNotEmpty() == true) scrollToMatch()
     }
 
     fun move(forward: Boolean) {
         val count = result?.ranges?.size ?: return
         if (count < 2) return
-        val previous = active
         active = (active + if (forward) 1 else count - 1) % count
-        replaceHighlight(previous)
-        replaceHighlight(active)
-        search.report(active, count)
+        showMatches()
         scrollToMatch()
     }
 
-    private fun highlight(index: Int): Pair<BackgroundColorSpan, ForegroundColorSpan> {
-        val base = if (index == active) 2 else 0
-        val background = BackgroundColorSpan(colors[base])
-        val foreground = ForegroundColorSpan(colors[base + 1])
-        val range = requireNotNull(result).ranges[index]
-        buffer?.setSpan(background, range.first, range.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        buffer?.setSpan(foreground, range.first, range.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        return background to foreground
-    }
-
-    private fun replaceHighlight(index: Int) {
-        val (background, foreground) = highlights[index]
-        buffer?.removeSpan(background)
-        buffer?.removeSpan(foreground)
-        highlights[index] = highlight(index)
+    private fun showMatches() {
+        val ranges = result?.ranges.orEmpty()
+        textView.showSearchMatches(ranges, active, background, activeBackground)
+        search.report(active, ranges.size)
     }
 
     private fun scrollToMatch() {

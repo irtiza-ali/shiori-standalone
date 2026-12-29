@@ -109,6 +109,7 @@ class StandaloneMigrationTest {
                     BookmarksDatabase.MIGRATION_10_11,
                     BookmarksDatabase.MIGRATION_11_12,
                     BookmarksDatabase.MIGRATION_12_13,
+                    BookmarksDatabase.MIGRATION_13_14,
                 )
                 .build()
             try {

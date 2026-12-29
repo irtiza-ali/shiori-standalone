@@ -35,6 +35,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.last
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
@@ -80,7 +81,10 @@ class FeedViewModel(
     private val debouncedQuery = _searchQuery
         .debounce { query -> if (query.isEmpty()) 0L else SEARCH_DEBOUNCE_MS }
         .distinctUntilChanged()
-    val compactView: StateFlow<Boolean> = settingsPreferenceDataSource.compactViewFlow
+    private val compactPreference = settingsPreferenceDataSource.compactViewFlow
+        .distinctUntilChanged().shareIn(viewModelScope, SharingStarted.Eagerly, replay = 1)
+
+    val compactView: StateFlow<Boolean> = compactPreference
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     private val hiddenTagPreference = combine(
@@ -95,13 +99,16 @@ class FeedViewModel(
     val tagToHide: StateFlow<Tag?> = hiddenTagPreference
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    val selectedTags: StateFlow<List<Tag>> = combine(
+    private val resolvedSelectedTags = combine(
         settingsPreferenceDataSource.selectedCategoriesFlow,
-        _tagsState
-    ) { selectedIds, tagsState ->
-        val allTags = tagsState.data ?: emptyList()
-        allTags.filter { it.id.toString() in selectedIds }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        _tagsState,
+    ) { selectedIds, state ->
+        if (selectedIds.isEmpty()) emptyList()
+        else state.data?.filter { it.id.toString() in selectedIds }
+    }.filterNotNull().distinctUntilChanged().shareIn(viewModelScope, SharingStarted.Eagerly, replay = 1)
+
+    val selectedTags: StateFlow<List<Tag>> = resolvedSelectedTags
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val continueReading = MutableStateFlow(false)
 
@@ -110,7 +117,7 @@ class FeedViewModel(
     }.map { it > 0 }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     private val feedFilter = combine(
-        selectedTags.map { tags -> tags.map { it.id }.sorted() }.distinctUntilChanged(),
+        resolvedSelectedTags.map { tags -> tags.map { it.id }.sorted() }.distinctUntilChanged(),
         showOnlyHiddenTag,
         hiddenTagPreference.map { it?.id }.distinctUntilChanged(),
         debouncedQuery,
@@ -130,15 +137,17 @@ class FeedViewModel(
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    val bookmarksState: Flow<PagingData<Bookmark>> = feedFilter.flatMapLatest { filter ->
-        localLibrary.getLocalPagingBookmarks(
-            tagIds = filter.tagIds,
-            searchText = filter.searchText,
-            showOnlyHiddenTag = filter.showOnlyHidden,
-            hiddenTagId = filter.hiddenTagId,
-            continueReading = filter.continueReading,
-        )
-    }.cachedIn(viewModelScope)
+    val bookmarksState: Flow<PagingData<Bookmark>> = combine(feedFilter, compactPreference, ::Pair)
+        .flatMapLatest { (filter, compact) ->
+            localLibrary.getLocalPagingBookmarks(
+                tagIds = filter.tagIds,
+                searchText = filter.searchText,
+                showOnlyHiddenTag = filter.showOnlyHidden,
+                hiddenTagId = filter.hiddenTagId,
+                continueReading = filter.continueReading,
+                includeAnnotationCount = !compact,
+            )
+        }.cachedIn(viewModelScope)
 
     init {
         viewModelScope.launch {
@@ -259,7 +268,10 @@ class FeedViewModel(
     }
 
     fun deleteLocalBookmark(bookmark: Bookmark) =
-        deleteFromStandaloneLibrary { localLibrary.delete(bookmark.id) }
+        deleteFromStandaloneLibrary {
+            localLibrary.delete(bookmark.id)
+            _selectedBookmarks.update { selected -> selected.filterNot { it.id == bookmark.id } }
+        }
 
     fun addSelectedTag(tag: Tag) {
         viewModelScope.launch {

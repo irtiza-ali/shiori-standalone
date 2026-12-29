@@ -35,7 +35,14 @@ private const val BOOKMARK_FILTER = """
                 WHERE bookmark_tag_cross_ref.bookmarkId = bookmarks.id
                 AND bookmark_tag_cross_ref.tagId IN (:tagIds)))
         END
-        AND (NOT :continueReading OR (has_content = 1 AND reading_progress > 0.01 AND reading_progress < 0.99))
+"""
+
+private const val IN_PROGRESS = " AND has_content = 1 AND reading_progress > 0.01 AND reading_progress < 0.99"
+
+private const val PAGE_COLUMNS = """
+    SELECT bookmarks.*, CASE WHEN :includeAnnotationCount THEN (
+        SELECT COUNT(*) FROM bookmark_annotations WHERE bookmarkId = bookmarks.id
+    ) ELSE 0 END AS annotationCount FROM bookmarks
 """
 
 @Dao
@@ -133,7 +140,8 @@ interface BookmarksDao {
   suspend fun deleteBookmarkById(bookmarkId: Int): Int
 
   // Keep the header count and paged results on the same SQL predicate.
-  @Query("SELECT COUNT(*) FROM bookmarks " + BOOKMARK_FILTER)
+  @Query("SELECT COUNT(*) FROM bookmarks " + BOOKMARK_FILTER +
+      " AND (NOT :continueReading OR (has_content = 1 AND reading_progress > 0.01 AND reading_progress < 0.99))")
   fun countShown(
     searchText: String,
     tagIds: List<Int>,
@@ -144,14 +152,25 @@ interface BookmarksDao {
   ): Flow<Int>
 
   @Transaction
-  @Query("SELECT bookmarks.*, (SELECT COUNT(*) FROM bookmark_annotations WHERE bookmarkId = bookmarks.id) AS annotationCount FROM bookmarks " + BOOKMARK_FILTER + " ORDER BY CASE WHEN :continueReading THEN last_read_at END DESC, id DESC")
+  @Query(PAGE_COLUMNS + BOOKMARK_FILTER + " ORDER BY id DESC")
   fun getFilteredPagingBookmarks(
     searchText: String,
     tagIds: List<Int>,
     filterByTags: Boolean,
     onlyHiddenTag: Boolean,
     hiddenTagId: Int?,
-    continueReading: Boolean = false,
+    includeAnnotationCount: Boolean = true,
+  ): PagingSource<Int, BookmarkWithTags>
+
+  @Transaction
+  @Query(PAGE_COLUMNS + BOOKMARK_FILTER + IN_PROGRESS + " ORDER BY last_read_at DESC, id DESC")
+  fun getContinueReadingPagingBookmarks(
+    searchText: String,
+    tagIds: List<Int>,
+    filterByTags: Boolean,
+    onlyHiddenTag: Boolean,
+    hiddenTagId: Int?,
+    includeAnnotationCount: Boolean = true,
   ): PagingSource<Int, BookmarkWithTags>
 
   // Paging operations

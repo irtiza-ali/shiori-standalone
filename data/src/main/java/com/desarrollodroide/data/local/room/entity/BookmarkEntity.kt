@@ -6,7 +6,11 @@ import androidx.room.Index
 import com.desarrollodroide.data.backup.normalizedBookmarkUrl
 import androidx.room.PrimaryKey
 
-@Entity(tableName = "bookmarks", indices = [Index("normalized_url")])
+@Entity(tableName = "bookmarks", indices = [Index("normalized_url"),
+    Index(
+        value = ["has_content", "last_read_at", "id"],
+        orders = [Index.Order.ASC, Index.Order.DESC, Index.Order.DESC],
+    ),])
 data class BookmarkEntity(
     @PrimaryKey
     val id: Int,

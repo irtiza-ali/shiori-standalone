@@ -16,6 +16,15 @@ interface BookmarkHtmlDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertOrUpdateAll(articles: List<BookmarkHtmlEntity>)
 
+    @Query("SELECT * FROM bookmark_html WHERE id IN (:bookmarkIds)")
+    suspend fun getBookmarkHtmlBatch(bookmarkIds: List<Int>): List<BookmarkHtmlEntity>
+
+    @Query("""
+        SELECT h.id FROM bookmark_html h JOIN bookmarks b ON h.id = b.id AND h.url = b.url
+        WHERE length(trim(h.readableContentHtml, char(9, 10, 11, 12, 13, 32))) > 0
+    """)
+    suspend fun getOwnedArticleIds(): List<Int>
+
     @Query("SELECT * FROM bookmark_html WHERE id = :bookmarkId")
     suspend fun getBookmarkHtml(bookmarkId: Int): BookmarkHtmlEntity?
 

@@ -7,8 +7,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import coil3.request.ImageRequest
-import coil3.request.bitmapConfig
-import android.graphics.Bitmap
 import androidx.compose.material3.Icon
 import androidx.compose.ui.platform.LocalInspectionMode
 import coil3.ImageLoader
@@ -40,7 +38,6 @@ fun BookmarkImageView(
         val request = remember(context, imageUrl, loadAsThumbnail) {
             ImageRequest.Builder(context)
                 .data(imageUrl)
-                .bitmapConfig(Bitmap.Config.ARGB_8888)
                 // No size() call for the full size case on purpose. It used to ask for
                 // Size.ORIGINAL, which decodes at the image's intrinsic resolution however large
                 // that is, while the view only ever showed a couple of hundred dp of it. A big
