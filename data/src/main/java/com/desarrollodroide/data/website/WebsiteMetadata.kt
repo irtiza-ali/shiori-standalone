@@ -173,8 +173,8 @@ internal class WebsiteMetadataClient(private val client: OkHttpClient = sharedWe
 
     private fun checkResponse(code: Int) {
         if (code in 200..299) return
-        if (code == 408 || code == 429 || code in 500..599) throw IOException("Website returned HTTP $code")
-        throw WebsiteUnavailable()
+        if (code == 408 || code == 429 || code in 500..599) throw TemporaryWebsiteResponse(code)
+        throw WebsiteUnavailable(code)
     }
 
     private fun ResponseBody.readAtMost(limit: Long): ByteArray {
@@ -242,7 +242,7 @@ private fun Document.iconUrls(): List<HttpUrl> = select("link[rel][href]").mapNo
 }.sortedWith(compareByDescending<WebsiteIcon> { it.raster }.thenByDescending { it.touch }.thenByDescending { it.edge })
     .map { it.url }.distinct().take(3)
 
-internal class WebsiteUnavailable : Exception()
+internal class WebsiteUnavailable(val httpStatus: Int? = null) : Exception()
 
 internal class UnsupportedWebsiteAddress : IOException("Unsupported website address")
 

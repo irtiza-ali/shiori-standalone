@@ -93,19 +93,24 @@ internal fun OfflineArticleControls(
     val downloading = article.download == ArticleDownloadState.DOWNLOADING
     val failed = article.download == ArticleDownloadState.FAILED
     val saved = article.html != null
+    val context = LocalContext.current
+    val failureMessage = article.failure?.let { context.websiteFailureMessage(it, offlineArticle = true) }
     Column(modifier = modifier) {
         Text(
             text = when {
                 queued -> stringResource(R.string.offline_download_queued)
                 downloading -> stringResource(R.string.offline_download_running)
                 failed && saved -> stringResource(R.string.offline_refresh_failed)
-                failed -> stringResource(R.string.offline_download_failed)
+                failed -> failureMessage ?: stringResource(R.string.offline_download_failed)
                 saved -> stringResource(R.string.offline_available)
                 !article.canDownload -> stringResource(R.string.offline_download_unsupported)
                 else -> stringResource(R.string.offline_download_prompt)
             },
             style = MaterialTheme.typography.bodyMedium,
         )
+        if (failed && saved && failureMessage != null) {
+            Text(failureMessage, style = MaterialTheme.typography.bodyMedium)
+        }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (article.canDownload && !queued && !downloading) Button(onClick = onDownload) {
                 Text(stringResource(when {

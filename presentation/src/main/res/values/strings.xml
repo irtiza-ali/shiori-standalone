@@ -232,4 +232,11 @@
     <string name="reader_passage_unavailable">This passage is no longer in the saved article</string>
     <string name="bookmark_link_add_http">On your own network? Type http:// before it</string>
     <string name="bookmark_link_invalid">That does not look like a link</string>
+    <string name="website_address_failed">The website address or redirect is outside the public HTTPS network.</string>
+    <string name="website_connection_failed">Could not connect to the website. Check your internet connection and try again.</string>
+    <string name="website_tls_failed">Could not establish a secure connection to the website. Check your phone’s date and time.</string>
+    <string name="website_http_failed">The website returned HTTP %1$d. Try again or open the original page.</string>
+    <string name="website_details_no_content">The website did not provide a readable page for extracting details.</string>
+    <string name="website_details_local_failed">Shiori could not complete the website details update.</string>
+    <string name="offline_download_local_failed">Shiori could not finish saving the offline copy. Try again.</string>
 </resources>

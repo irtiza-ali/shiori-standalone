@@ -1,6 +1,7 @@
 package com.desarrollodroide.data.website
 
 import android.content.Context
+import android.util.Log
 import androidx.room.withTransaction
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
@@ -15,6 +16,7 @@ import androidx.work.await
 import androidx.work.workDataOf
 import com.desarrollodroide.data.local.room.database.BookmarksDatabase
 import com.desarrollodroide.data.local.room.entity.BookmarkHtmlEntity
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
@@ -26,7 +28,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
-import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
@@ -36,6 +37,7 @@ data class OfflineArticleState(
     val html: String?,
     val download: ArticleDownloadState,
     val canDownload: Boolean,
+    val failure: WebsiteFailure? = null,
 )
 
 class OfflineArticles(private val database: BookmarksDatabase, private val work: WorkManager) {
@@ -60,6 +62,7 @@ class OfflineArticles(private val database: BookmarksDatabase, private val work:
                 else -> ArticleDownloadState.NONE
             },
             canDownload = bookmark?.url?.let(::websiteDownloadUrl) != null,
+            failure = job?.outputData?.websiteFailure(),
         )
     }
 
@@ -198,15 +201,22 @@ class OfflineArticleWorker(context: Context, params: WorkerParameters) :
             val bookmarks = database.bookmarksDao()
             val row = bookmarks.getBookmarkById(id)?.takeIf { it.articleRequestKey == key }
                 ?: return@withContext Result.success()
-            val url = websiteDownloadUrl(row.url) ?: return@withContext Result.failure()
+            val url = websiteDownloadUrl(row.url)
+                ?: return@withContext WebsiteFailure(WebsiteFailureReason.ADDRESS).workerResult()
             try {
                 val document = client.articlePage(url)
                 val metadataKey = inputData.getString(ARTICLE_METADATA_KEY)
                 if (metadataKey != null && row.metadataKey == metadataKey) {
-                    saveWebsiteMetadata(
-                        applicationContext, bookmarks, row, metadataKey, client, client.metadata(document),
-                        missingOnly = inputData.getBoolean(MISSING_ONLY, false),
-                    )
+                    try {
+                        saveWebsiteMetadata(
+                            applicationContext, bookmarks, row, metadataKey, client, client.metadata(document),
+                            missingOnly = inputData.getBoolean(MISSING_ONLY, false),
+                        )
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w("OfflineArticleWorker", "Could not save optional website details", e)
+                    }
                 }
                 val extracted = try {
                     ArticleExtractor.extractOfflineWithWordCount(document, client::offlineImage)
@@ -216,12 +226,16 @@ class OfflineArticleWorker(context: Context, params: WorkerParameters) :
                 ensureActive()
                 storeArticle(database, id, key, row.url, extracted.html, extracted.wordCount)
                 Result.success()
-            } catch (_: WebsiteUnavailable) {
-                Result.failure()
-            } catch (_: UnsupportedWebsiteAddress) {
-                Result.failure()
-            } catch (_: IOException) {
-                if (runAttemptCount < ARTICLE_MAX_RETRIES) Result.retry() else Result.failure()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val failure = websiteFailure(e)
+                if (failure.reason == WebsiteFailureReason.LOCAL) {
+                    Log.w("OfflineArticleWorker", "Could not save offline article", e)
+                }
+                val retryable = failure.reason == WebsiteFailureReason.CONNECTION || e is TemporaryWebsiteResponse
+                if (retryable && runAttemptCount < ARTICLE_MAX_RETRIES) Result.retry()
+                else failure.workerResult()
             }
         }
 }

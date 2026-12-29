@@ -26,6 +26,7 @@ import java.io.IOException
 import androidx.paging.cachedIn
 import androidx.paging.PagingData
 import com.desarrollodroide.data.repository.LocalBookmarkLibrary
+import com.desarrollodroide.data.website.WebsiteFailure
 import com.desarrollodroide.pagekeeper.ui.components.success
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -156,8 +157,10 @@ class FeedViewModel(
     }
 
     private val websiteDetailsRequests = mutableSetOf<Int>()
-    private val websiteDetailsMessages = Channel<String>(Channel.BUFFERED)
-    val websiteDetailsNotifications = websiteDetailsMessages.receiveAsFlow()
+    private val websiteDetailsMessages = Channel<FeedNotice>(Channel.BUFFERED)
+    internal val websiteDetailsNotifications = websiteDetailsMessages.receiveAsFlow()
+
+    private suspend fun sendNotice(message: String) = websiteDetailsMessages.send(FeedNotice.Text(message))
 
     fun fetchWebsiteDetails(bookmark: Bookmark) {
         if (!websiteDetailsRequests.add(bookmark.id)) return
@@ -165,17 +168,18 @@ class FeedViewModel(
             try {
                 val outcome = localLibrary.fetchWebsiteDetails(bookmark.id)
                 if (outcome == null) {
-                    websiteDetailsMessages.send("Automatic details are available for HTTPS links")
+                    sendNotice("Automatic details are available for HTTPS links")
                 } else {
-                    websiteDetailsMessages.send("Website details queued")
-                    val saved = outcome.first()
-                    websiteDetailsMessages.send(if (saved) "Website details fetched" else "Could not fetch website details")
+                    sendNotice("Website details queued")
+                    val failure = outcome.first()
+                    if (failure == null) sendNotice("Website details fetched")
+                    else websiteDetailsMessages.send(FeedNotice.WebsiteFailed(failure))
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Could not queue website details", e)
-                websiteDetailsMessages.send("Could not queue website details")
+                sendNotice("Could not queue website details")
             } finally {
                 websiteDetailsRequests.remove(bookmark.id)
             }
@@ -237,12 +241,12 @@ class FeedViewModel(
         if (ids.isEmpty()) return
         viewModelScope.launch {
             try {
-                websiteDetailsMessages.send(action(ids))
+                sendNotice(action(ids))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.w(TAG, failure, e)
-                websiteDetailsMessages.send(failure)
+                sendNotice(failure)
             }
         }
         clearSelection()
@@ -335,3 +339,9 @@ private data class FeedFilter(
     val searchText: String,
     val continueReading: Boolean,
 )
+
+
+internal sealed interface FeedNotice {
+    data class Text(val message: String) : FeedNotice
+    data class WebsiteFailed(val failure: WebsiteFailure) : FeedNotice
+}

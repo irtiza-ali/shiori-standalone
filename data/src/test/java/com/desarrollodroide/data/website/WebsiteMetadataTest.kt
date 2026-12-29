@@ -87,6 +87,28 @@ class WebsiteMetadataTest {
     }
 
     @Test
+    fun `website failures distinguish blocked pages, unavailable connections, TLS and unreadable content`() = runBlocking {
+        MockWebServer().use { server ->
+            val client = WebsiteMetadataClient(OkHttpClient())
+            server.enqueue(MockResponse().setResponseCode(403))
+            server.enqueue(MockResponse().setResponseCode(429))
+            server.enqueue(MockResponse().setHeader("Content-Type", "application/pdf").setBody("PDF"))
+
+            val denied = assertFailsWith<WebsiteUnavailable> { client.fetch(server.url("/article")) }
+            assertEquals(WebsiteFailure(WebsiteFailureReason.HTTP, 403), websiteFailure(denied))
+            val limited = assertFailsWith<TemporaryWebsiteResponse> { client.fetch(server.url("/article")) }
+            assertEquals(WebsiteFailure(WebsiteFailureReason.HTTP, 429), websiteFailure(limited))
+            val unreadable = assertFailsWith<WebsiteUnavailable> { client.fetch(server.url("/article")) }
+            assertEquals(WebsiteFailure(WebsiteFailureReason.CONTENT), websiteFailure(unreadable))
+            assertEquals(WebsiteFailure(WebsiteFailureReason.CONNECTION), websiteFailure(IOException()))
+            assertEquals(
+                WebsiteFailure(WebsiteFailureReason.TLS),
+                websiteFailure(javax.net.ssl.SSLHandshakeException("Untrusted certificate")),
+            )
+        }
+    }
+
+    @Test
     fun `article image bounds reject excessive edges and total pixels`() {
         assertTrue(isSupportedArticleImageSize(6000, 6000))
         assertFalse(isSupportedArticleImageSize(7000, 6000))

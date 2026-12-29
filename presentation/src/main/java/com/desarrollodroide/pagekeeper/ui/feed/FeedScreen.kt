@@ -42,6 +42,7 @@ import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.collectAsLazyPagingItems
 import com.desarrollodroide.data.helpers.BookmarkViewType
 import com.desarrollodroide.pagekeeper.extensions.shareText
+import com.desarrollodroide.pagekeeper.ui.readablecontent.websiteFailureMessage
 import com.desarrollodroide.pagekeeper.ui.components.ConfirmDialog
 import com.desarrollodroide.pagekeeper.ui.components.InfiniteProgressDialog
 import com.desarrollodroide.model.Bookmark
@@ -59,7 +60,11 @@ fun FeedScreen(
 ) {
     val context = LocalContext.current
     LaunchedEffect(feedViewModel, context) {
-        feedViewModel.websiteDetailsNotifications.collect { message ->
+        feedViewModel.websiteDetailsNotifications.collect { notice ->
+            val message = when (notice) {
+                is FeedNotice.Text -> notice.message
+                is FeedNotice.WebsiteFailed -> context.websiteFailureMessage(notice.failure, offlineArticle = false)
+            }
             Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
         }
     }

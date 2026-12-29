@@ -197,10 +197,10 @@ class OfflineArticleReliabilityTest {
         }.build())
         val blockedAttempt = TestListenableWorkerBuilder.from(context, OfflineArticleWorker::class.java)
             .setInputData(data).build()
-        assertEquals(ListenableWorker.Result.failure(), blockedAttempt.runDownload(database, unsupported))
+        assertEquals(WebsiteFailure(WebsiteFailureReason.ADDRESS).workerResult(), blockedAttempt.runDownload(database, unsupported))
         val lastAttempt = TestListenableWorkerBuilder.from(context, OfflineArticleWorker::class.java)
             .setRunAttemptCount(4).setInputData(data).build()
-        assertEquals(ListenableWorker.Result.failure(), lastAttempt.runDownload(database, client))
+        assertEquals(WebsiteFailure(WebsiteFailureReason.CONNECTION).workerResult(), lastAttempt.runDownload(database, client))
         assertEquals("<p>Existing offline copy</p>", database.bookmarkHtmlDao().getBookmarkHtml(id)?.readableContentHtml)
 
         // Reconnecting can complete the same request without touching the old copy until success.

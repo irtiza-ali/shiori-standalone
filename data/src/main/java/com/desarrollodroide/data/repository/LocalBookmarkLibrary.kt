@@ -17,6 +17,7 @@ import com.desarrollodroide.data.mapper.toDomainModel
 import com.desarrollodroide.data.mapper.toEntityModel
 import com.desarrollodroide.data.website.BookmarkThumbnails
 import com.desarrollodroide.data.website.OfflineArticles
+import com.desarrollodroide.data.website.WebsiteFailure
 import com.desarrollodroide.data.website.WebsiteMetadataQueue
 import com.desarrollodroide.data.website.websiteDownloadUrl
 import com.desarrollodroide.model.Bookmark
@@ -170,7 +171,7 @@ class LocalBookmarkLibrary(
         }
     }
 
-    suspend fun fetchWebsiteDetails(bookmarkId: Int): Flow<Boolean>? {
+    suspend fun fetchWebsiteDetails(bookmarkId: Int): Flow<WebsiteFailure?>? {
         val queue = websiteQueue ?: return null
         val key = database.withTransaction {
             val current = bookmarks.getBookmarkById(bookmarkId) ?: return@withTransaction null

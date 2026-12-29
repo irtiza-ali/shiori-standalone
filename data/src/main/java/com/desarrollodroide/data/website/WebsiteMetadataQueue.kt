@@ -1,6 +1,7 @@
 package com.desarrollodroide.data.website
 
 import android.content.Context
+import android.util.Log
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
@@ -13,7 +14,9 @@ import androidx.work.await
 import androidx.work.workDataOf
 import com.desarrollodroide.data.local.room.dao.BookmarksDao
 import com.desarrollodroide.data.local.room.entity.BookmarkEntity
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.ensureActive
@@ -44,7 +47,8 @@ class WebsiteMetadataQueue(private val workManager: WorkManager) {
 
     fun outcome(id: UUID) = flow {
         val work = workManager.getWorkInfoByIdFlow(id).filterNotNull().first { it.state.isFinished }
-        emit(work.state == WorkInfo.State.SUCCEEDED)
+        emit(if (work.state == WorkInfo.State.SUCCEEDED) null
+        else work.outputData.websiteFailure() ?: WebsiteFailure(WebsiteFailureReason.LOCAL))
     }
 }
 
@@ -57,7 +61,8 @@ class WebsiteMetadataWorker(context: Context, params: WorkerParameters) :
         val key = inputData.getString(REQUEST_KEY) ?: return@withContext Result.failure()
         val row = bookmarks.getBookmarkById(id)?.takeIf { it.metadataKey == key }
             ?: return@withContext Result.success()
-        val url = websiteDownloadUrl(row.url) ?: return@withContext Result.failure()
+        val url = websiteDownloadUrl(row.url)
+            ?: return@withContext WebsiteFailure(WebsiteFailureReason.ADDRESS).workerResult()
         val client = WebsiteMetadataClient()
         try {
             saveWebsiteMetadata(
@@ -65,12 +70,15 @@ class WebsiteMetadataWorker(context: Context, params: WorkerParameters) :
                 missingOnly = inputData.getBoolean(MISSING_ONLY, false),
             )
             Result.success()
-        } catch (_: WebsiteUnavailable) {
-            Result.failure()
-        } catch (_: UnsupportedWebsiteAddress) {
-            Result.failure()
-        } catch (_: IOException) {
-            if (runAttemptCount < 2) Result.retry() else Result.failure()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val failure = websiteFailure(e)
+            if (failure.reason == WebsiteFailureReason.LOCAL) {
+                Log.w("WebsiteMetadataWorker", "Could not save website details", e)
+            }
+            val retryable = failure.reason == WebsiteFailureReason.CONNECTION || e is TemporaryWebsiteResponse
+            if (retryable && runAttemptCount < 2) Result.retry() else failure.workerResult()
         }
     }
 }
@@ -90,16 +98,25 @@ internal suspend fun saveWebsiteMetadata(
     try {
         val candidates = if (missingOnly && !thumbnails.isMissing(row.imageURL)) emptyList()
         else metadata.images
-        for (candidate in candidates) {
-            currentCoroutineContext().ensureActive()
+        val thumbnail = if (candidates.isEmpty()) null else withTimeoutOrNull(8_000) {
+            for (candidate in candidates) {
+                currentCoroutineContext().ensureActive()
+                try {
+                    val bytes = client.image(candidate) ?: continue
+                    if (rasterImageMime(bytes) != null) return@withTimeoutOrNull bytes
+                } catch (_: IOException) {
+                    continue
+                } catch (_: WebsiteUnavailable) {
+                    continue
+                }
+            }
+            null
+        }
+        if (thumbnail != null) {
             try {
-                val bytes = client.image(candidate) ?: continue
-                if (rasterImageMime(bytes) == null) continue
-                image = thumbnails.write(bytes)
-                break
-            } catch (_: IOException) {
-            } catch (_: WebsiteUnavailable) {
-                continue
+                image = thumbnails.write(thumbnail)
+            } catch (e: IOException) {
+                Log.w("WebsiteMetadataWorker", "Could not save optional thumbnail", e)
             }
         }
         currentCoroutineContext().ensureActive()
