@@ -62,6 +62,12 @@ class OfflineArticles(private val database: BookmarksDatabase, private val work:
         )
     }
 
+    suspend fun updateReadingPosition(id: Int, url: String, progress: Float) {
+        if (progress.isFinite()) {
+            bookmarks.updateReadingPosition(id, url, progress.coerceIn(0f, 1f), System.currentTimeMillis())
+        }
+    }
+
     suspend fun download(id: Int) {
         enqueueDownload(id, newBookmarkUrl = null, metadataKey = null)
     }
@@ -174,9 +180,12 @@ class OfflineArticleWorker(context: Context, params: WorkerParameters) :
 }
 
 internal suspend fun storeArticle(database: BookmarksDatabase, id: Int, key: String, url: String, html: String) =
-    database.withTransaction {
-        if (database.bookmarksDao().markArticleSaved(id, key) == 1) {
-            database.bookmarkHtmlDao().insertOrUpdate(BookmarkHtmlEntity(id, url, html))
+    withContext(Dispatchers.Default) {
+        val wordCount = articleWordCount(html)
+        database.withTransaction {
+            if (database.bookmarksDao().markArticleSaved(id, key, wordCount) == 1) {
+                database.bookmarkHtmlDao().insertOrUpdate(BookmarkHtmlEntity(id, url, html))
+            }
         }
     }
 

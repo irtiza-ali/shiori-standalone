@@ -100,6 +100,8 @@ fun FeedRoute(
     val searchQuery by feedViewModel.searchQuery.collectAsState()
     val selectedTags by feedViewModel.selectedTags.collectAsState()
     val showOnlyHiddenTag by feedViewModel.showOnlyHiddenTag.collectAsState()
+    val continueReading by feedViewModel.continueReading.collectAsStateWithLifecycle()
+    val hasInProgressArticles by feedViewModel.hasInProgressArticles.collectAsStateWithLifecycle()
     val bookmarkCount by feedViewModel.bookmarkCount.collectAsStateWithLifecycle()
     val selectedBookmarks by feedViewModel.selectedBookmarks.collectAsStateWithLifecycle()
     SelectionBackHandler(
@@ -211,6 +213,10 @@ fun FeedRoute(
                     scrollBehavior = topBarScrollBehavior,
                     // A landscape phone has no height to spare for a display title.
                     showTitle = maxHeight >= 560.dp,
+                    showContinueReading = hasInProgressArticles && searchQuery.isBlank() &&
+                        selectedTags.isEmpty() && !showOnlyHiddenTag,
+                    continueReading = continueReading,
+                    onContinueReadingClick = { feedViewModel.continueReading.value = !continueReading },
                 )
             }
         },

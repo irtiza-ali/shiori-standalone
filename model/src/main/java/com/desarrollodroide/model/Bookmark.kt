@@ -11,6 +11,9 @@ data class Bookmark (
     val imageURL: String = "",
     val hasContent: Boolean = false,
     val tags: List<Tag> = emptyList(),
+    val wordCount: Int = 0,
+    val readingProgress: Float = 0f,
+    val lastReadAt: Long? = null,
 ) {
     companion object {
         fun mock() = Bookmark(

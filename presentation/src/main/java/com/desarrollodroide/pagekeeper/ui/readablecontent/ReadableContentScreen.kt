@@ -5,63 +5,60 @@ import com.desarrollodroide.pagekeeper.ui.components.CompactScreenHeader
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.foundation.layout.size
 import android.content.Context
+import android.graphics.Rect
+import android.view.ActionMode
+import android.view.Menu
+import android.view.MenuItem
+import android.view.MotionEvent
+import android.view.View
 import android.os.Build
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.desarrollodroide.data.local.preferences.ReaderFontSize
 import com.desarrollodroide.data.local.preferences.SettingsPreferenceDataSource
 import org.koin.compose.koinInject
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.FormatSize
-import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.FloatingToolbarDefaults
-import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.ScaffoldDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import com.desarrollodroide.data.website.prepareArticleForReading
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import com.desarrollodroide.model.Bookmark
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -99,9 +96,12 @@ fun ReadableContentScreen(
 
     val context = LocalContext.current
     val offlineArticle = readableContentViewModel.offlineArticle.collectAsState().value
+    val bookmark by readableContentViewModel.bookmark.collectAsStateWithLifecycle()
     val savedHtml = offlineArticle?.html
     if (savedHtml != null) {
-        StandaloneArticle(savedHtml, bookmarkId, isRtl)
+        bookmark?.takeIf { it.id == bookmarkId }?.let {
+            StandaloneArticle(savedHtml, it, isRtl, readableContentViewModel, onBack, openUrlInBrowser)
+        }
         return
     }
 
@@ -155,21 +155,42 @@ fun ReadableContentScreen(
 @Composable
 private fun StandaloneArticle(
     html: String,
-    bookmarkId: Int,
+    bookmark: Bookmark,
     isRtl: Boolean,
+    viewModel: ReadableContentViewModel,
+    onBack: () -> Unit,
+    openOriginal: (String) -> Unit,
 ) {
     val preferences = koinInject<SettingsPreferenceDataSource>()
     val fontSize by preferences.readerFontSizeFlow.collectAsStateWithLifecycle<ReaderFontSize?>(initialValue = null)
     val loadedFontSize = fontSize ?: return
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val bookmarkId = bookmark.id
+    val url = bookmark.url
     val contentKey = remember(bookmarkId, html) { Any() }
-    var progress by rememberSaveable(bookmarkId, contentKey) { mutableFloatStateOf(0f) }
+    val position = rememberSaveable(bookmarkId, html) { floatArrayOf(bookmark.readingProgress) }
+    var progress by rememberSaveable(bookmarkId, html) { mutableFloatStateOf(position[0]) }
+    var controlsVisible by rememberSaveable(bookmarkId) { mutableStateOf(false) }
+    var showTags by rememberSaveable(bookmarkId) { mutableStateOf(false) }
+    val search = remember(contentKey) { ReaderSearch() }
+
+    DisposableEffect(bookmarkId, url) {
+        onDispose { viewModel.flushReadingPosition(bookmarkId, url) }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.flushReadingPosition(bookmarkId, url) }
+
+    val onPositionChanged: (Float) -> Unit = {
+        position[0] = it
+        viewModel.updateReadingPosition(bookmarkId, url, it)
+    }
+    val onArticleTap: () -> Unit = {
+        controlsVisible = !controlsVisible
+        if (!controlsVisible) search.updateQuery("")
+    }
     Scaffold(
         topBar = {
-            Box(
-                Modifier.windowInsetsPadding(
-                    WindowInsets.statusBars
-                )
-            ) {
+            Box(Modifier.windowInsetsPadding(WindowInsets.statusBars)) {
                 LinearProgressIndicator(
                     progress = { progress },
                     modifier = Modifier.fillMaxWidth().height(2.dp)
@@ -181,34 +202,66 @@ private fun StandaloneArticle(
         },
         containerColor = MaterialTheme.colorScheme.surface,
     ) { paddingValues ->
-        val viewport = Modifier.padding(paddingValues).fillMaxSize()
-        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q) {
-            val position = rememberSaveable(bookmarkId, contentKey) { floatArrayOf(0f) }
+        Box(Modifier.fillMaxSize()) {
+            val viewport = Modifier.padding(paddingValues).fillMaxSize()
             key(contentKey) {
-                NativeArticleText(
-                    html, isRtl, loadedFontSize.percent, viewport,
-                    onProgress = { progress = it }, savedPosition = position,
-                )
-            }
-        } else {
-            val initialPosition = remember(contentKey) { progress }
-            key(contentKey) {
-                val readerHtml by produceState<String?>(null, contentKey) {
-                    value = withContext(Dispatchers.Default) { prepareArticleForReading(html, forNativeText = false) }
-                }
-                readerHtml?.let {
-                    ArticleWebView(
-                        html = it,
-                        contentKey = contentKey,
-                        initialPosition = initialPosition,
-                        isRtl = isRtl,
-                        textZoom = loadedFontSize.percent,
-                        modifier = viewport,
+                if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q) {
+                    NativeArticleText(
+                        html, isRtl, loadedFontSize.percent, viewport,
                         onProgress = { progress = it },
+                        savedPosition = position,
+                        onPositionChanged = onPositionChanged,
+                        onArticleTap = onArticleTap,
+                        search = search,
                     )
+                } else {
+                    val readerHtml by produceState<String?>(null, contentKey) {
+                        value = withContext(Dispatchers.Default) { prepareArticleForReading(html, forNativeText = false) }
+                    }
+                    readerHtml?.let {
+                        ArticleWebView(
+                            html = it,
+                            contentKey = contentKey,
+                            initialPosition = position[0],
+                            isRtl = isRtl,
+                            textZoom = loadedFontSize.percent,
+                            modifier = viewport,
+                            onProgress = { progress = it },
+                            onPositionChanged = onPositionChanged,
+                            onArticleTap = onArticleTap,
+                            search = search,
+                        )
+                    }
                 }
             }
+            ReaderControls(
+                visible = controlsVisible,
+                bookmark = bookmark,
+                progress = { progress },
+                fontSize = loadedFontSize,
+                search = search,
+                onFontSize = { size -> scope.launch { preferences.setReaderFontSize(size) } },
+                onTags = { showTags = true },
+                onBack = onBack,
+                onShare = { context.shareText(url) },
+                onOpenOriginal = { openOriginal(url) },
+                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding()
+                    .padding(horizontal = 8.dp, vertical = 10.dp),
+            )
         }
+    }
+
+    if (showTags) {
+        val tags by viewModel.libraryTags.collectAsStateWithLifecycle(emptyList())
+        val tagError by viewModel.tagError.collectAsStateWithLifecycle()
+        ReaderTagsDialog(
+            current = bookmark.tags,
+            libraryTags = tags,
+            hasError = tagError,
+            onAdd = { viewModel.addTag(bookmarkId, it) },
+            onRemove = { viewModel.removeTag(bookmarkId, it) },
+            onClose = { showTags = false },
+        )
     }
 }
 
@@ -221,15 +274,26 @@ private fun ArticleWebView(
     onProgress: ((Float) -> Unit)? = null,
     contentKey: Any = remember(html) { Any() },
     initialPosition: Float = 0f,
+    search: ReaderSearch,
+    onArticleTap: () -> Unit,
+    onPositionChanged: (Float) -> Unit,
 ) {
     val colors = ReaderColors(MaterialTheme.colorScheme)
     val reportProgress by rememberUpdatedState(onProgress)
+    val reportPosition by rememberUpdatedState(onPositionChanged)
+    val articleTap by rememberUpdatedState(onArticleTap)
     val documentKey = ReaderDocumentKey(contentKey, colors, isRtl)
     AndroidView(
         modifier = modifier.fillMaxWidth().clipToBounds(),
         factory = { context ->
             ReaderWebView(context).apply {
                 onProgressChanged = { reportProgress?.invoke(it) }
+                this.onPositionChanged = { reportPosition(it) }
+                this.onArticleTap = { articleTap() }
+                setFindListener { active, count, done ->
+                    if (done && findQuery == search.query) search.report(active, count)
+                }
+                search.move = { forward -> findNext(forward) }
                 webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView, url: String?) {
                         finishArticleLoad()
@@ -247,9 +311,7 @@ private fun ArticleWebView(
                         return false
                     }
                 }
-                // This renders HTML that came from the server, over cleartext in most self hosted
-                // setups. Reading an article needs no scripting, no local file access and no
-                // content providers, so none of them are enabled.
+                // Offline HTML needs no scripting, network, local files or content providers.
                 settings.javaScriptEnabled = false
                 settings.allowFileAccess = false
                 settings.allowContentAccess = false
@@ -257,7 +319,11 @@ private fun ArticleWebView(
             }
         },
         onRelease = { webView ->
+            search.move = null
+            webView.setFindListener(null)
             webView.onProgressChanged = null
+            webView.onPositionChanged = null
+            webView.onArticleTap = null
             webView.documentKey = null
             webView.webViewClient = WebViewClient()
             webView.stopLoading()
@@ -265,8 +331,9 @@ private fun ArticleWebView(
         },
         update = { webView ->
             webView.setBackgroundColor(colors.surface.toArgb())
-            webView.settings.textZoom = textZoom
+            webView.setReaderZoom(textZoom)
             if (webView.documentKey != documentKey) webView.loadArticle(documentKey, html, initialPosition)
+            webView.updateFindQuery(search.query)
         },
     )
 }
@@ -274,7 +341,14 @@ private fun ArticleWebView(
 private class ReaderWebView(context: Context) : WebView(context) {
     var onProgressChanged: ((Float) -> Unit)? = null
     var documentKey: ReaderDocumentKey? = null
+    var onPositionChanged: ((Float) -> Unit)? = null
+    var onArticleTap: (() -> Unit)? = null
+    private val tap = ArticleTap(context)
+    private var selectionActive = false
     private var articleLoaded = false
+    private var reflowing = false
+    var findQuery = ""
+        private set
     private var restorePosition: Float? = null
     private var loadGeneration = 0L
 
@@ -282,7 +356,7 @@ private class ReaderWebView(context: Context) : WebView(context) {
         restorePosition = when {
             documentKey == null -> initialPosition.takeIf { it > 0f }
             documentKey?.content !== key.content -> null
-            !articleLoaded -> restorePosition
+            !articleLoaded || reflowing -> restorePosition
             else -> {
                 val range = computeVerticalScrollRange() - computeVerticalScrollExtent()
                 if (range > 0) (scrollY.toFloat() / range).coerceIn(0f, 1f) else null
@@ -290,6 +364,7 @@ private class ReaderWebView(context: Context) : WebView(context) {
         }
         documentKey = key
         articleLoaded = false
+        reflowing = false
         loadGeneration++
         val document = buildString(html.length + 2400) {
             append("<!DOCTYPE html><html><head>")
@@ -314,6 +389,7 @@ private class ReaderWebView(context: Context) : WebView(context) {
                 }
                 restorePosition = null
                 articleLoaded = true
+                findArticleText()
                 reportProgress()
             }
         })
@@ -322,6 +398,10 @@ private class ReaderWebView(context: Context) : WebView(context) {
     override fun onScrollChanged(x: Int, y: Int, oldX: Int, oldY: Int) {
         super.onScrollChanged(x, y, oldX, oldY)
         reportProgress()
+        val range = computeVerticalScrollRange() - computeVerticalScrollExtent()
+        if (articleLoaded && !reflowing && range > 0) {
+            onPositionChanged?.invoke((y.toFloat() / range).coerceIn(0f, 1f))
+        }
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
@@ -329,8 +409,8 @@ private class ReaderWebView(context: Context) : WebView(context) {
         reportProgress()
     }
 
-    fun reportProgress() {
-        if (articleLoaded && contentHeight > 0 && height > 0) {
+    private fun reportProgress() {
+        if (articleLoaded && !reflowing && contentHeight > 0 && height > 0) {
             onProgressChanged?.invoke(articleProgress(
                 offset = computeVerticalScrollOffset(),
                 scrollRange = computeVerticalScrollRange() - computeVerticalScrollExtent(),
@@ -338,6 +418,83 @@ private class ReaderWebView(context: Context) : WebView(context) {
             ))
         }
     }
+
+    fun updateFindQuery(query: String) {
+        if (query == findQuery) return
+        findQuery = query
+        if (articleLoaded) findArticleText()
+    }
+
+    private fun findArticleText() {
+        clearMatches()
+        if (findQuery.isNotBlank()) findAllAsync(findQuery)
+    }
+
+    fun setReaderZoom(percent: Int) {
+        if (settings.textZoom == percent) return
+        if (!articleLoaded) {
+            settings.textZoom = percent
+            return
+        }
+        val range = computeVerticalScrollRange() - computeVerticalScrollExtent()
+        if (!reflowing) {
+            restorePosition = if (range > 0) (scrollY.toFloat() / range).coerceIn(0f, 1f) else 0f
+        }
+        reflowing = true
+        settings.textZoom = percent
+        val generation = ++loadGeneration
+        postVisualStateCallback(generation, object : VisualStateCallback() {
+            override fun onComplete(requestId: Long) {
+                if (requestId != loadGeneration || !articleLoaded) return
+                val newRange = (computeVerticalScrollRange() - computeVerticalScrollExtent()).coerceAtLeast(0)
+                scrollTo(0, (newRange * (restorePosition ?: 0f)).toInt())
+                reflowing = false
+                restorePosition = null
+                reportProgress()
+            }
+        })
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        val tapped = tap.accept(event, selectionActive)
+        val handled = super.onTouchEvent(event)
+        if (tapped && !selectionActive &&
+            hitTestResult.type !in listOf(HitTestResult.SRC_ANCHOR_TYPE, HitTestResult.SRC_IMAGE_ANCHOR_TYPE, HitTestResult.ANCHOR_TYPE)
+        ) {
+            performClick()
+        }
+        return handled
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        val action = onArticleTap ?: return false
+        action()
+        return true
+    }
+
+    override fun startActionMode(callback: ActionMode.Callback, type: Int): ActionMode? =
+        super.startActionMode(object : ActionMode.Callback2() {
+            override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean =
+                callback.onCreateActionMode(mode, menu).also { selectionActive = it }
+
+            override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean =
+                callback.onPrepareActionMode(mode, menu)
+
+            override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean =
+                callback.onActionItemClicked(mode, item)
+
+            override fun onDestroyActionMode(mode: ActionMode) {
+                selectionActive = false
+                callback.onDestroyActionMode(mode)
+            }
+
+            override fun onGetContentRect(mode: ActionMode, view: View, outRect: Rect) {
+                if (callback is ActionMode.Callback2) callback.onGetContentRect(mode, view, outRect)
+                else super.onGetContentRect(mode, view, outRect)
+            }
+        }, type)
+
 }
 
 private data class ReaderDocumentKey(val content: Any, val colors: ReaderColors, val isRtl: Boolean)

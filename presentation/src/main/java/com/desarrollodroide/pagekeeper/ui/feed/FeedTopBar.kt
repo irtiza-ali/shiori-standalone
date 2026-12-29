@@ -47,6 +47,7 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
@@ -115,6 +116,9 @@ fun TopBar(
     bookmarkCount: Int? = null,
     scrollBehavior: TopAppBarScrollBehavior? = null,
     showTitle: Boolean = true,
+    showContinueReading: Boolean = false,
+    continueReading: Boolean = false,
+    onContinueReadingClick: () -> Unit = {},
 ) {
     Surface(color = MaterialTheme.colorScheme.surface) {
         Box(
@@ -147,6 +151,14 @@ fun TopBar(
                     showOnlyHiddenTag = showOnlyHiddenTag,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 )
+                if (showContinueReading || continueReading) {
+                    FilterChip(
+                        selected = continueReading,
+                        onClick = onContinueReadingClick,
+                        label = { Text("Continue reading") },
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                }
                 // Only what is applied, never suggestions: with two hundred tags any pick of
                 // "popular" ones is close to arbitrary, and a row that changes by itself is harder
                 // to trust.

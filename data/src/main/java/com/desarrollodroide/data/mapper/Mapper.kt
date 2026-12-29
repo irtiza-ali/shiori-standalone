@@ -30,6 +30,9 @@ fun BookmarkEntity.toDomainModel(tags: List<Tag> = emptyList()) = Bookmark(
     modified = modified,
     imageURL = imageURL,
     hasContent = hasContent,
+    wordCount = wordCount,
+    readingProgress = readingProgress,
+    lastReadAt = lastReadAt,
     tags = tags,
 )
 
@@ -43,5 +46,8 @@ fun Bookmark.toEntityModel(modified: String? = null) = BookmarkEntity(
     modified = modified ?: this.modified,
     imageURL = imageURL,
     hasContent = hasContent,
+    wordCount = wordCount,
+    readingProgress = readingProgress,
+    lastReadAt = lastReadAt,
 )
 

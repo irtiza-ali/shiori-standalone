@@ -2,6 +2,9 @@ package com.desarrollodroide.data.local.room
 
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
+import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteOpenHelper
+import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.platform.app.InstrumentationRegistry
 import com.desarrollodroide.data.local.room.database.BookmarksDatabase
 import java.io.File
@@ -23,6 +26,9 @@ class StandaloneMigrationTest {
 
     @Test
     fun versionTenRecoversTagsWithoutConfusingNewAndLegacyIds() = checkUpgradeFrom(10)
+
+    @Test
+    fun versionElevenBackfillsWordCountForAnExistingOfflineArticle() = checkUpgradeFrom(11)
 
     private fun checkUpgradeFrom(version: Int) = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -70,7 +76,19 @@ class StandaloneMigrationTest {
                         arrayOf("""[{"id":2,"name":"Reading"},{"id":-1,"name":"Science"},{"id":3,"name":"History"}]"""),
                     )
                 }
-                db.version = version
+                db.version = minOf(version, 10)
+            }
+            if (version == 11) {
+                val config = SupportSQLiteOpenHelper.Configuration.builder(context)
+                    .name(file.absolutePath)
+                    .callback(object : SupportSQLiteOpenHelper.Callback(11) {
+                        override fun onCreate(db: SupportSQLiteDatabase) = error("Expected the existing library")
+                        override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
+                            BookmarksDatabase.MIGRATION_10_11.migrate(db)
+                        }
+                    })
+                    .build()
+                FrameworkSQLiteOpenHelperFactory().create(config).use { it.writableDatabase }
             }
             val migrated = Room.databaseBuilder(context, BookmarksDatabase::class.java, file.absolutePath)
                 .addMigrations(
@@ -78,22 +96,26 @@ class StandaloneMigrationTest {
                     BookmarksDatabase.MIGRATION_8_9,
                     BookmarksDatabase.MIGRATION_9_10,
                     BookmarksDatabase.MIGRATION_10_11,
+                    BookmarksDatabase.MIGRATION_11_12,
                 )
                 .build()
             try {
                 val bookmark = requireNotNull(migrated.bookmarksDao().getBookmarkWithTags(10))
                 assertEquals("Saved in version 7", bookmark.bookmark.title)
-                val expectedTags = if (version == 10) mapOf("Reading" to 2, "Science" to 3, "History" to 4)
+                val expectedTags = if (version >= 10) mapOf("Reading" to 2, "Science" to 3, "History" to 4)
                 else mapOf("Reading" to 2)
                 assertEquals(expectedTags, bookmark.tags.associate { it.name to it.id })
                 assertEquals("https://www.example.com/old", bookmark.bookmark.normalizedUrl)
                 assertNull(migrated.bookmarkHtmlDao().getBookmarkHtml(99))
-                assertEquals(if (version == 10) "meta-10" else null, bookmark.bookmark.metadataKey)
-                assertEquals(if (version == 10) "article-10" else null, bookmark.bookmark.articleRequestKey)
+                assertEquals(if (version >= 10) "meta-10" else null, bookmark.bookmark.metadataKey)
+                assertEquals(if (version >= 10) "article-10" else null, bookmark.bookmark.articleRequestKey)
                 assertEquals(
                     expectedTags.keys.associateWith { 1 },
                     migrated.tagDao().observeTagsWithCounts().first().associate { it.name to it.nBookmarks },
                 )
+                assertEquals(2, bookmark.bookmark.wordCount)
+                assertEquals(0f, bookmark.bookmark.readingProgress, 0f)
+                assertNull(bookmark.bookmark.lastReadAt)
                 assertEquals("<p>Saved article</p>", migrated.bookmarkHtmlDao().getBookmarkHtml(10)?.readableContentHtml)
             } finally {
                 migrated.close()

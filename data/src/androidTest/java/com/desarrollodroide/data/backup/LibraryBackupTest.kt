@@ -125,6 +125,7 @@ class LibraryBackupTest {
             assertEquals(BookmarkImportResult(0, 1, 0), reader.restore(plan, replace = false))
             val merged = target.bookmarksDao().getAll().first().single { it.url.startsWith(url) }
             assertEquals("Keep this title", merged.title)
+            assertEquals(3, merged.wordCount)
             assertEquals(setOf("Local", "Reading"), target.bookmarksDao().getBookmarkWithTags(merged.id)!!.tags.map { it.name }.toSet())
             assertEquals(2, target.bookmarksDao().getAll().first().size)
             assertTrue(target.bookmarkHtmlDao().getBookmarkHtml(merged.id)?.readableContentHtml.orEmpty().contains(PNG))
@@ -134,6 +135,7 @@ class LibraryBackupTest {
             assertEquals(BookmarkImportResult(1, 0, 0), reader.restore(plan, replace = true))
             val restored = target.bookmarksDao().getAll().first().single()
             assertEquals("Source title", restored.title)
+            assertEquals(3, restored.wordCount)
             assertTrue("The replaced thumbnail should be removed", !previousThumbnail.exists())
             assertArrayEquals(imageData, File(URI(restored.imageURL)).readBytes())
             assertEquals(setOf("Reading", "Unused"), target.tagDao().getAllTags().first().map { it.name }.toSet())

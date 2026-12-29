@@ -54,6 +54,39 @@ class BookmarksDaoTest {
         }
     }
 
+    @Test
+    fun readingPositionIsStoredWithoutChangingBookmarkDetailsAndSortsByRecency() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(
+            InstrumentationRegistry.getInstrumentation().targetContext, BookmarksDatabase::class.java,
+        ).build()
+        try {
+            val dao = db.bookmarksDao()
+            val article = bookmark(1).copy(
+                hasContent = true, wordCount = 50, metadataKey = "meta", articleRequestKey = "request",
+            )
+            dao.insertAll(listOf(
+                article,
+                bookmark(2).copy(hasContent = true, wordCount = 40),
+                bookmark(3).copy(hasContent = true, wordCount = 90, readingProgress = 1f),
+                bookmark(4).copy(hasContent = true, wordCount = 20, readingProgress = 0.001f),
+                bookmark(5).copy(readingProgress = 0.8f),
+            ))
+            assertEquals(1, dao.updateReadingPosition(1, article.url, 0.25f, 20L))
+            assertEquals(1, dao.updateReadingPosition(2, bookmark(2).url, 0.5f, 10L))
+            assertEquals(0, dao.updateReadingPosition(1, "https://example.com/old", 0.8f, 30L))
+            assertEquals(article.copy(readingProgress = 0.25f, lastReadAt = 20L), dao.getBookmarkById(1))
+            assertEquals(2, dao.countShown("", emptyList(), false, false, null, continueReading = true).first())
+            val page = dao.getFilteredPagingBookmarks("", emptyList(), false, false, null, continueReading = true)
+                .load(PagingSource.LoadParams.Refresh(null, 30, false)) as PagingSource.LoadResult.Page
+            assertEquals(listOf(1, 2), page.data.map { it.bookmark.id })
+            dao.clearArticle(1)
+            assertEquals(article.copy(hasContent = false, wordCount = 0, articleRequestKey = null), dao.getBookmarkById(1))
+            assertEquals(0, dao.updateReadingPosition(1, article.url, 0.9f, 30L))
+        } finally {
+            db.close()
+        }
+    }
+
     private fun bookmark(id: Int) = BookmarkEntity(
         id = id, url = "https://example.com/story/$id", title = "Story $id", excerpt = "",
         author = "", createdAt = "", modified = "", imageURL = "", hasContent = false,

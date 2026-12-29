@@ -71,7 +71,7 @@ jobs:
           disable-animations: true
           script: >-
             ./gradlew :data:connectedDebugAndroidTest
-            -Pandroid.testInstrumentationRunnerArguments.class=com.desarrollodroide.data.backup.LibraryBackupTest,com.desarrollodroide.data.local.room.StandaloneMigrationTest,com.desarrollodroide.data.repository.LocalBookmarkLibraryTest,com.desarrollodroide.data.website.OfflineArticleReliabilityTest
+            -Pandroid.testInstrumentationRunnerArguments.class=com.desarrollodroide.data.backup.LibraryBackupTest,com.desarrollodroide.data.local.room.StandaloneMigrationTest,com.desarrollodroide.data.local.room.BookmarksDaoTest,com.desarrollodroide.data.repository.LocalBookmarkLibraryTest,com.desarrollodroide.data.website.OfflineArticleReliabilityTest
       - name: Run standalone Compose tests
         if: matrix.api == 35
         uses: reactivecircus/android-emulator-runner@v2
@@ -83,7 +83,7 @@ jobs:
           disable-animations: true
           script: >-
             ./gradlew :presentation:connectedDebugAndroidTest
-            -Pandroid.testInstrumentationRunnerArguments.class=com.desarrollodroide.pagekeeper.ui.SearchFieldTest,com.desarrollodroide.pagekeeper.ui.feed.BookmarkItemLayoutTest,com.desarrollodroide.pagekeeper.ui.feed.FeedCardActionsTest#appendingBookmarksKeepsTheVisiblePage,com.desarrollodroide.pagekeeper.ui.settings.SwitchOptionTest,com.desarrollodroide.pagekeeper.ui.readablecontent.NativeArticleTextTest
+            -Pandroid.testInstrumentationRunnerArguments.class=com.desarrollodroide.pagekeeper.ui.SearchFieldTest,com.desarrollodroide.pagekeeper.ui.feed.BookmarkItemLayoutTest,com.desarrollodroide.pagekeeper.ui.feed.FeedCardActionsTest#appendingBookmarksKeepsTheVisiblePage,com.desarrollodroide.pagekeeper.ui.settings.SwitchOptionTest,com.desarrollodroide.pagekeeper.ui.readablecontent.NativeArticleTextTest,com.desarrollodroide.pagekeeper.ui.readablecontent.ReaderControlsTest
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -16,7 +16,7 @@ ROOM = DATA_MODULE / "src/main/java/com/desarrollodroide/data/local/room"
 DATABASE_SOURCE = (ROOM / "database/BookmarksDatabase.kt").read_text()
 V11_SOURCE = (ROOM / "database/Migration10To11.kt").read_text()
 BOOKMARKS_DAO = (ROOM / "dao/BookmarksDao.kt").read_text()
-LATEST_SCHEMA = DATA_MODULE / "schemas/com.desarrollodroide.data.local.room.database.BookmarksDatabase/11.json"
+LATEST_SCHEMA = DATA_MODULE / "schemas/com.desarrollodroide.data.local.room.database.BookmarksDatabase/12.json"
 
 # Schema of the existing version 7 fixture in StandaloneMigrationTest.
 VERSION_SEVEN = """
@@ -112,12 +112,12 @@ class StandaloneIntegrityTest(unittest.TestCase):
         self.assertEqual(db.execute("SELECT * FROM bookmark_tag_cross_ref").fetchall(), [(10, 2)])
 
     def test_upgrades_preserve_bookmarks_articles_and_tags(self):
-        for version in (7, 8, 9, 10):
+        for version in (7, 8, 9, 10, 11):
             with self.subTest(version=version), tempfile.TemporaryDirectory() as folder:
                 path = Path(folder) / "library.db"
                 create_fixture(path, version)
                 with closing(sqlite3.connect(path)) as db:
-                    migrate(db, 11)
+                    migrate(db, 12)
                 with closing(sqlite3.connect(path)) as db:
                     self.assert_saved_library(db)
                     schema = json.loads(LATEST_SCHEMA.read_text())["database"]
@@ -137,7 +137,7 @@ class StandaloneIntegrityTest(unittest.TestCase):
     def test_deleting_a_bookmark_cascades_and_normalized_urls_are_indexed(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "library.db"
-            create_fixture(path, 11)
+            create_fixture(path, 12)
             with closing(sqlite3.connect(path)) as db:
                 db.execute("PRAGMA foreign_keys=ON")
                 self.assertEqual(db.execute("PRAGMA foreign_key_check").fetchall(), [])
@@ -151,7 +151,7 @@ class StandaloneIntegrityTest(unittest.TestCase):
     def test_interrupted_replacement_rolls_back_after_process_exit(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "library.db"
-            create_fixture(path, 11)
+            create_fixture(path, 12)
             program = f"""
 import os
 import sqlite3
@@ -170,7 +170,7 @@ os._exit(47)
     def test_committed_edit_survives_abrupt_exit(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "library.db"
-            create_fixture(path, 11)
+            create_fixture(path, 12)
             program = """
 import os
 import sqlite3
@@ -189,17 +189,17 @@ os._exit(48)
         mark_saved = re.search(r'@Query\("([^"]+)"\)\s*suspend fun markArticleSaved', BOOKMARKS_DAO).group(1)
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "library.db"
-            create_fixture(path, 11)
+            create_fixture(path, 12)
             with closing(sqlite3.connect(path)) as db:
                 db.execute("UPDATE bookmarks SET articleRequestKey = 'superseded' WHERE id = 10")
                 db.commit()
                 db.execute("UPDATE bookmarks SET articleRequestKey = 'latest' WHERE id = 10")
                 db.commit()
             with closing(sqlite3.connect(path)) as db:
-                changed = db.execute(mark_saved, {"id": 10, "key": "superseded"}).rowcount
+                changed = db.execute(mark_saved, {"id": 10, "key": "superseded", "wordCount": 6}).rowcount
                 self.assertEqual(changed, 0)
                 self.assert_saved_library(db)
-                changed = db.execute(mark_saved, {"id": 10, "key": "latest"}).rowcount
+                changed = db.execute(mark_saved, {"id": 10, "key": "latest", "wordCount": 6}).rowcount
                 self.assertEqual(changed, 1)
 
 

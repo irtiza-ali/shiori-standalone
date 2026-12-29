@@ -106,6 +106,7 @@ fun FullBookmarkView(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            BookmarkReadingTime(bookmark)
             CompositionLocalProvider(
                 LocalLayoutDirection provides if (isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
             ) {

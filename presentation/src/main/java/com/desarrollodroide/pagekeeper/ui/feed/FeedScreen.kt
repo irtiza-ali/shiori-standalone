@@ -66,7 +66,8 @@ fun FeedScreen(
     val searchQuery by feedViewModel.searchQuery.collectAsState()
     val selectedTags by feedViewModel.selectedTags.collectAsState()
     // An empty list under a search or a filter means nothing matched, not that there is nothing.
-    val isFiltered = searchQuery.isNotBlank() || selectedTags.isNotEmpty() || showOnlyHiddenTag
+    val continueReading by feedViewModel.continueReading.collectAsState()
+    val isFiltered = searchQuery.isNotBlank() || selectedTags.isNotEmpty() || showOnlyHiddenTag || continueReading
 
     val bookmarksPagingItems: LazyPagingItems<Bookmark> =
         feedViewModel.bookmarksState.collectAsLazyPagingItems()

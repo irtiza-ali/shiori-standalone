@@ -25,4 +25,7 @@ data class BookmarkEntity(
     val metadataKey: String? = null,
     val articleRequestKey: String? = null,
     @ColumnInfo(name = "normalized_url") val normalizedUrl: String = normalizedBookmarkUrl(url),
+    @ColumnInfo(name = "word_count", defaultValue = "0") val wordCount: Int = 0,
+    @ColumnInfo(name = "reading_progress", defaultValue = "0") val readingProgress: Float = 0f,
+    @ColumnInfo(name = "last_read_at") val lastReadAt: Long? = null,
 )

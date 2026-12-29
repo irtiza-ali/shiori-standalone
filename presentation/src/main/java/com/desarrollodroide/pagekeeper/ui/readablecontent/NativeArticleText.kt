@@ -9,9 +9,10 @@ import android.text.SpannableString
 import android.text.Spanned
 import android.text.Spannable
 import android.text.method.ArrowKeyMovementMethod
+import android.text.style.BackgroundColorSpan
+import android.text.style.ForegroundColorSpan
 import android.text.style.ClickableSpan
 import android.view.MotionEvent
-import android.view.ViewConfiguration
 import android.text.style.URLSpan
 import android.view.View
 import android.view.ViewOutlineProvider
@@ -37,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.text.HtmlCompat
+import androidx.core.view.doOnLayout
 import com.desarrollodroide.data.website.decodeStaticArticleImage
 import com.desarrollodroide.data.website.isSupportedArticleImageSize
 import com.desarrollodroide.data.website.prepareArticleForReading
@@ -58,9 +60,14 @@ internal fun NativeArticleText(
     modifier: Modifier,
     onProgress: (Float) -> Unit,
     savedPosition: FloatArray = rememberSaveable { floatArrayOf(0f) },
+    onPositionChanged: (Float) -> Unit = {},
+    onArticleTap: () -> Unit = {},
+    search: ReaderSearch = remember { ReaderSearch() },
 ) {
     val colors = MaterialTheme.colorScheme
     val currentOnProgress by rememberUpdatedState(onProgress)
+    val currentOnPositionChanged by rememberUpdatedState(onPositionChanged)
+    val currentOnArticleTap by rememberUpdatedState(onArticleTap)
     val horizontalPadding = with(LocalDensity.current) { 20.dp.roundToPx() }
     val verticalPadding = with(LocalDensity.current) { 12.dp.roundToPx() }
     val resources = LocalContext.current.resources
@@ -72,6 +79,14 @@ internal fun NativeArticleText(
             value = withContext(Dispatchers.Default) { formatArticleText(preparedHtml.value, resources, imageWidth) }
         }
     }
+    val query = search.query
+    val matches by produceState<NativeMatches?>(null, article, query) {
+        value = null
+        val text = article ?: return@produceState
+        if (query.isNotBlank()) {
+            value = withContext(Dispatchers.Default) { NativeMatches(text, query, articleMatches(text.toString(), query)) }
+        }
+    }
     val textSizePx = with(LocalDensity.current) { (18f * fontSizePercent / 100f).sp.toPx() }
     AndroidView(
         modifier = modifier.clipToBounds().onSizeChanged { viewportWidth = it.width },
@@ -81,7 +96,7 @@ internal fun NativeArticleText(
                 includeFontPadding = false
                 setLineSpacing(0f, 1.4f)
                 setTextIsSelectable(true)
-                movementMethod = SelectableLinkMovement()
+                movementMethod = SelectableLinkMovement(context) { currentOnArticleTap() }
             }
             object : ScrollView(context) {
                 private var layingOut = false
@@ -100,6 +115,9 @@ internal fun NativeArticleText(
                 override fun onScrollChanged(x: Int, y: Int, oldX: Int, oldY: Int) {
                     super.onScrollChanged(x, y, oldX, oldY)
                     reportProgress()
+                    if (!layingOut && textView.tag != null && textView.height > height) {
+                        currentOnPositionChanged(savedPosition[0])
+                    }
                 }
 
                 private fun reportProgress() {
@@ -115,8 +133,12 @@ internal fun NativeArticleText(
                 isVerticalScrollBarEnabled = false
                 isFillViewport = true
                 addView(textView)
+                val finder = NativeArticleFind(this, textView, search)
+                setTag(com.desarrollodroide.pagekeeper.R.id.article_finder, finder)
+                search.move = finder::move
             }
         },
+        onRelease = { search.move = null },
         update = { scrollView ->
             val textView = scrollView.getChildAt(0) as TextView
             if (textView.textSize != textSizePx) {
@@ -128,8 +150,14 @@ internal fun NativeArticleText(
             textView.textDirection = if (isRtl) View.TEXT_DIRECTION_RTL else View.TEXT_DIRECTION_LTR
             if (textView.tag !== article) {
                 textView.tag = article
-                textView.text = article
+                textView.setText(article, TextView.BufferType.SPANNABLE)
             }
+            val finder = scrollView.getTag(com.desarrollodroide.pagekeeper.R.id.article_finder) as NativeArticleFind
+            finder.update(
+                matches?.takeIf { it.article === article && it.query == query },
+                colors.secondaryContainer.toArgb(), colors.onSecondaryContainer.toArgb(),
+                colors.primary.toArgb(), colors.onPrimary.toArgb(),
+            )
         },
     )
 }
@@ -166,10 +194,12 @@ private fun formatArticleText(html: String, resources: Resources, imageWidth: In
     }
 }
 
-private class SelectableLinkMovement : ArrowKeyMovementMethod() {
+private class SelectableLinkMovement(
+    context: android.content.Context,
+    private val onArticleTap: () -> Unit,
+) : ArrowKeyMovementMethod() {
+    private val tap = ArticleTap(context)
     private var pressedLink: ClickableSpan? = null
-    private var downX = 0f
-    private var downY = 0f
 
     override fun onTouchEvent(widget: TextView, buffer: Spannable, event: MotionEvent): Boolean {
         fun linkAtTouch(): ClickableSpan? {
@@ -182,31 +212,101 @@ private class SelectableLinkMovement : ArrowKeyMovementMethod() {
             val offset = layout.getOffsetForHorizontal(line, x)
             return buffer.getSpans(offset, offset, ClickableSpan::class.java).firstOrNull()
         }
+
+        val tapped = tap.accept(event, widget.hasSelection())
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                downX = event.x
-                downY = event.y
-                pressedLink = linkAtTouch()
-            }
-            MotionEvent.ACTION_MOVE -> {
-                val slop = ViewConfiguration.get(widget.context).scaledTouchSlop
-                if (kotlin.math.abs(event.x - downX) > slop || kotlin.math.abs(event.y - downY) > slop) {
-                    pressedLink = null
-                }
-            }
+            MotionEvent.ACTION_DOWN -> pressedLink = linkAtTouch()
             MotionEvent.ACTION_CANCEL -> pressedLink = null
             MotionEvent.ACTION_UP -> {
                 val link = pressedLink
                 pressedLink = null
-                if (link != null && link == linkAtTouch() && !widget.hasSelection() &&
-                    event.eventTime - event.downTime < ViewConfiguration.getLongPressTimeout()
-                ) {
-                    link.onClick(widget)
-                    return true
+                if (tapped) {
+                    val currentLink = linkAtTouch()
+                    if (link != null && currentLink == link) {
+                        link.onClick(widget)
+                        return true
+                    }
+                    if (currentLink == null && link == null) onArticleTap()
                 }
             }
         }
         return super.onTouchEvent(widget, buffer, event)
+    }
+}
+
+private data class NativeMatches(val article: Spanned, val query: String, val ranges: List<IntRange>)
+
+private class NativeArticleFind(
+    private val scrollView: ScrollView,
+    private val textView: TextView,
+    private val search: ReaderSearch,
+) {
+    private var result: NativeMatches? = null
+    private var buffer: Spannable? = null
+    private var colors = emptyList<Int>()
+    private var active = 0
+    private val highlights = mutableListOf<Pair<BackgroundColorSpan, ForegroundColorSpan>>()
+
+    fun update(matches: NativeMatches?, background: Int, foreground: Int, activeBackground: Int, activeForeground: Int) {
+        val text = textView.text as? Spannable
+        val palette = listOf(background, foreground, activeBackground, activeForeground)
+        if (result === matches && buffer === text && colors == palette) return
+        val sameMatches = result === matches && buffer === text
+        buffer?.let { previous ->
+            highlights.forEach { (bg, fg) ->
+                previous.removeSpan(bg)
+                previous.removeSpan(fg)
+            }
+        }
+        highlights.clear()
+        if (!sameMatches) active = 0
+        buffer = text
+        result = matches
+        colors = palette
+        val count = matches?.ranges?.size ?: 0
+        repeat(count) { index ->
+            highlights += highlight(index)
+        }
+        search.report(active, count)
+        if (!sameMatches && count > 0) scrollToMatch()
+    }
+
+    fun move(forward: Boolean) {
+        val count = result?.ranges?.size ?: return
+        if (count < 2) return
+        val previous = active
+        active = (active + if (forward) 1 else count - 1) % count
+        replaceHighlight(previous)
+        replaceHighlight(active)
+        search.report(active, count)
+        scrollToMatch()
+    }
+
+    private fun highlight(index: Int): Pair<BackgroundColorSpan, ForegroundColorSpan> {
+        val base = if (index == active) 2 else 0
+        val background = BackgroundColorSpan(colors[base])
+        val foreground = ForegroundColorSpan(colors[base + 1])
+        val range = requireNotNull(result).ranges[index]
+        buffer?.setSpan(background, range.first, range.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        buffer?.setSpan(foreground, range.first, range.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        return background to foreground
+    }
+
+    private fun replaceHighlight(index: Int) {
+        val (background, foreground) = highlights[index]
+        buffer?.removeSpan(background)
+        buffer?.removeSpan(foreground)
+        highlights[index] = highlight(index)
+    }
+
+    private fun scrollToMatch() {
+        val current = result ?: return
+        textView.doOnLayout {
+            if (result !== current) return@doOnLayout
+            val layout = textView.layout ?: return@doOnLayout
+            val line = layout.getLineForOffset(current.ranges[active].first)
+            scrollView.scrollTo(0, textView.totalPaddingTop + layout.getLineTop(line) - scrollView.height / 4)
+        }
     }
 }
 

@@ -16,10 +16,11 @@ import com.desarrollodroide.data.local.room.entity.BookmarkHtmlEntity
 import com.desarrollodroide.data.local.room.entity.BookmarkTagCrossRef
 import com.desarrollodroide.data.local.room.entity.TagEntity
 import java.util.concurrent.Executors
+import com.desarrollodroide.data.website.articleWordCount
 
 @Database(
     entities = [BookmarkEntity::class, TagEntity::class, BookmarkHtmlEntity::class, BookmarkTagCrossRef::class],
-    version = 11
+    version = 12
 )
 abstract class BookmarksDatabase : RoomDatabase() {
 
@@ -107,6 +108,27 @@ abstract class BookmarksDatabase : RoomDatabase() {
 
         val MIGRATION_10_11 = migration10To11
 
+        val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE bookmarks ADD COLUMN word_count INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE bookmarks ADD COLUMN reading_progress REAL NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE bookmarks ADD COLUMN last_read_at INTEGER")
+                db.compileStatement("UPDATE bookmarks SET word_count = ? WHERE id = ?").use { update ->
+                    db.query("""
+                        SELECT h.id, h.readableContentHtml
+                        FROM bookmark_html h JOIN bookmarks b ON h.id = b.id AND h.url = b.url
+                        WHERE b.has_content = 1
+                    """.trimIndent()).use { rows ->
+                        while (rows.moveToNext()) {
+                            update.bindLong(1, articleWordCount(rows.getString(1)).toLong())
+                            update.bindLong(2, rows.getLong(0))
+                            update.executeUpdateDelete()
+                        }
+                    }
+                }
+            }
+        }
+
         fun create(context: Context): BookmarksDatabase {
             return Room.databaseBuilder(
                 context,
@@ -123,6 +145,7 @@ abstract class BookmarksDatabase : RoomDatabase() {
                     MIGRATION_8_9,
                     MIGRATION_9_10,
                     MIGRATION_10_11,
+                    MIGRATION_11_12,
                 )
                 .logQueriesIf(BuildConfig.DEBUG)
                 .build()

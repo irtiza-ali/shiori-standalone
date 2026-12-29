@@ -55,12 +55,14 @@ class LocalBookmarkLibrary(
         searchText: String,
         showOnlyHiddenTag: Boolean,
         hiddenTagId: Int?,
+        continueReading: Boolean = false,
     ): Flow<Int> = bookmarks.countShown(
         searchText = searchText.trim(),
         tagIds = tagIds,
         filterByTags = tagIds.isNotEmpty(),
         onlyHiddenTag = showOnlyHiddenTag,
         hiddenTagId = hiddenTagId,
+        continueReading = continueReading,
     )
 
     fun getLocalPagingBookmarks(
@@ -68,6 +70,7 @@ class LocalBookmarkLibrary(
         searchText: String,
         showOnlyHiddenTag: Boolean,
         hiddenTagId: Int?,
+        continueReading: Boolean = false,
     ): Flow<PagingData<Bookmark>> {
         val query = searchText.trim()
         return Pager(
@@ -79,6 +82,7 @@ class LocalBookmarkLibrary(
                     filterByTags = tagIds.isNotEmpty(),
                     onlyHiddenTag = showOnlyHiddenTag,
                     hiddenTagId = hiddenTagId,
+                    continueReading = continueReading,
                 )
             },
         ).flow.map { page -> page.map { it.toDomainModel() } }
@@ -121,6 +125,9 @@ class LocalBookmarkLibrary(
                 modified = serverTimestampNow(),
                 imageURL = if (changedUrl) "" else current.imageURL,
                 hasContent = !changedUrl && current.hasContent,
+                wordCount = if (changedUrl) 0 else current.wordCount,
+                readingProgress = if (changedUrl) 0f else current.readingProgress,
+                lastReadAt = if (changedUrl) null else current.lastReadAt,
             ).toEntityModel().copy(
                 metadataKey = key,
                 articleRequestKey = if (changedUrl) null else current.articleRequestKey,
@@ -212,6 +219,16 @@ class LocalBookmarkLibrary(
                 bookmarks.updateBookmarkWithTags(row.bookmark.copy(modified = modified), assigned.map { it.id })
             }
         }
+    }
+
+    suspend fun addBookmarkTag(bookmarkId: Int, name: String) = tagBookmarks(listOf(bookmarkId), listOf(name))
+
+    suspend fun removeBookmarkTag(bookmarkId: Int, tagId: Int) = database.withTransaction {
+        val row = bookmarks.getBookmarkWithTags(bookmarkId) ?: return@withTransaction
+        bookmarks.updateBookmarkWithTags(
+            row.bookmark.copy(modified = serverTimestampNow()),
+            row.tags.filterNot { it.id == tagId }.map { it.id },
+        )
     }
 
     fun getLocalTags() = tags.observeTagsWithCounts().map { rows -> rows.map { it.toDomainModel() } }

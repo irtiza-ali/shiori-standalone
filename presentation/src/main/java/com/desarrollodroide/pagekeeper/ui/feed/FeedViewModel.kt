@@ -103,14 +103,21 @@ class FeedViewModel(
         allTags.filter { it.id.toString() in selectedIds }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val continueReading = MutableStateFlow(false)
+
+    val hasInProgressArticles = tagToHide.flatMapLatest { hidden ->
+        localLibrary.countBookmarks(emptyList(), "", false, hidden?.id, continueReading = true)
+    }.map { it > 0 }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
     private val feedFilter = combine(
         selectedTags.map { tags -> tags.map { it.id }.sorted() }.distinctUntilChanged(),
         showOnlyHiddenTag,
         tagToHide.map { it?.id }.distinctUntilChanged(),
         debouncedQuery,
-    ) { tagIds, showOnlyHidden, hiddenTagId, query ->
+        continueReading,
+    ) { tagIds, showOnlyHidden, hiddenTagId, query, inProgress ->
         val onlyHidden = showOnlyHidden && hiddenTagId != null
-        FeedFilter(if (onlyHidden) emptyList() else tagIds, onlyHidden, hiddenTagId, query)
+        FeedFilter(if (onlyHidden) emptyList() else tagIds, onlyHidden, hiddenTagId, query, inProgress)
     }.distinctUntilChanged().shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
 
     val bookmarkCount: StateFlow<Int?> = feedFilter.flatMapLatest { filter ->
@@ -119,6 +126,7 @@ class FeedViewModel(
             searchText = filter.searchText,
             showOnlyHiddenTag = filter.showOnlyHidden,
             hiddenTagId = filter.hiddenTagId,
+            continueReading = filter.continueReading,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
@@ -128,6 +136,7 @@ class FeedViewModel(
             searchText = filter.searchText,
             showOnlyHiddenTag = filter.showOnlyHidden,
             hiddenTagId = filter.hiddenTagId,
+            continueReading = filter.continueReading,
         )
     }.cachedIn(viewModelScope)
 
@@ -253,6 +262,7 @@ class FeedViewModel(
 
     /** Back to the whole library: no search, no tags, out of the hidden tag view. */
     fun clearFilters() {
+        continueReading.value = false
         clearSearch()
         showOnlyHiddenTag.value = false
         resetTags()
@@ -287,4 +297,5 @@ private data class FeedFilter(
     val showOnlyHidden: Boolean,
     val hiddenTagId: Int?,
     val searchText: String,
+    val continueReading: Boolean,
 )

@@ -37,8 +37,16 @@ behavior under **Settings → Defaults → Download articles automatically**.
 
 For bookmarks already in your library, open the bookmark and choose
 **Download article**. Once the copy is saved, the reader shows the article text
-and a thin reading progress bar. Use Android’s Back gesture or button to return
-to the library.
+and a thin reading progress bar. Shiori saves your position on this device
+and resumes there when you reopen the article. The bookmark card shows the
+estimated reading time. Use **Continue reading** in the library to see
+unfinished articles in the order you last read them.
+
+Tap the article text to show or hide the reader controls. From there you can
+manage tags, find text, adjust the font size, share the link, or open the
+original page. The controls also show the word count and estimated reading
+time. Use the reader’s Back button or Android’s Back gesture to return to the
+library.
 
 To refresh or remove a saved copy, tap **Offline copy** on its bookmark card,
 or choose **Offline article** from the bookmark’s menu in compact view. You can
@@ -86,9 +94,10 @@ the compatibility matrix, and the checks required before a stable release.
 python3 data/src/test/python/test_standalone_integrity.py
 ```
 
-Room v11 stores tags through bookmark associations and indexes normalized URLs.
-The upgrade keeps existing bookmark data and copies readable legacy settings
-into the existing Preferences DataStore. ZIP backups still use format v1.
+Room v12 stores article word counts and reading positions and backfills word
+counts for existing offline articles. ZIP backups still use format v1.
+Restoring an offline article recalculates its word count. Reading positions
+are stored on the device.
 
 The host SQLite suite checks upgrade SQL and recovery after a writer exits abruptly.
 Run `./gradlew :data:connectedDebugAndroidTest` on a test device to exercise Room,

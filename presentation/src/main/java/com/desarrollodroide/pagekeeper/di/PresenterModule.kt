@@ -14,7 +14,7 @@ fun presenterModule() = module {
     viewModel { FeedViewModel(get(), get()) }
     viewModel { TagsViewModel(get()) }
     viewModel { BookmarkViewModel(get(), get()) }
-    viewModel { ReadableContentViewModel(get()) }
+    viewModel { ReadableContentViewModel(get(), get()) }
     viewModel { SettingsViewModel(get(), get(), get(), get(), get()) }
     viewModel { LibraryBackupViewModel(get(), androidContext().contentResolver) }
 }

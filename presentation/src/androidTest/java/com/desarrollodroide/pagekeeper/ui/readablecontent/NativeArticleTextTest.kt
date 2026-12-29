@@ -40,6 +40,7 @@ class NativeArticleTextTest {
                     fontSizePercent = 100,
                     modifier = Modifier.width(width.value).height(350.dp),
                     onProgress = {},
+                    savedPosition = androidx.compose.runtime.remember { floatArrayOf(0.5f) },
                 )
             }
         }
@@ -56,7 +57,7 @@ class NativeArticleTextTest {
             val text = reader.getChildAt(0) as TextView
             assertTrue(text.isTextSelectable)
             assertTrue(text.movementMethod is ArrowKeyMovementMethod)
-            reader.scrollTo(0, (text.height - reader.height) / 2)
+            assertEquals(0.5f, reader.scrollY.toFloat() / (text.height - reader.height), 0.06f)
             width.value = 230.dp
             reader.width
         }

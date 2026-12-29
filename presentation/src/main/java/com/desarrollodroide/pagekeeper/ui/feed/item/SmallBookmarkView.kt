@@ -109,6 +109,7 @@ fun SmallBookmarkView(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                BookmarkReadingTime(bookmark)
             }
             BookmarkOverflowMenu(
                 getBookmark = getBookmark,

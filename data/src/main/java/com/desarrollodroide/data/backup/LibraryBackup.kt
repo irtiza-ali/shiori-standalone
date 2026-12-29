@@ -14,6 +14,7 @@ import com.desarrollodroide.data.mapper.toDomainModel
 import com.desarrollodroide.data.repository.nextStandaloneBookmarkId
 import com.desarrollodroide.data.website.ArticleExtractor
 import com.desarrollodroide.data.website.BookmarkThumbnails
+import com.desarrollodroide.data.website.articleWordCount
 import com.desarrollodroide.data.website.rasterImageMime
 import com.desarrollodroide.model.SERVER_TIMESTAMP
 import com.desarrollodroide.model.Tag
@@ -165,6 +166,7 @@ class LibraryBackup(
                                 author = local?.author?.takeIf(String::isNotBlank) ?: incoming.author,
                                 imageURL = image ?: local?.imageURL.orEmpty(),
                                 hasContent = article != null || existingArticle != null || local?.hasContent == true,
+                                wordCount = article?.let(::articleWordCount) ?: local?.wordCount ?: 0,
                                 articleRequestKey = if (article == null) local?.articleRequestKey else null,
                             )
                             val withTags = BookmarkWithTags(row, allTags)

@@ -36,6 +36,7 @@ private const val BOOKMARK_FILTER = """
                 WHERE bookmark_tag_cross_ref.bookmarkId = bookmarks.id
                 AND bookmark_tag_cross_ref.tagId = :hiddenTagId)
         END
+        AND (NOT :continueReading OR (has_content = 1 AND reading_progress > 0.01 AND reading_progress < 0.99))
 """
 
 @Dao
@@ -65,13 +66,19 @@ interface BookmarksDao {
   @Query("UPDATE bookmarks SET articleRequestKey = :previousKey WHERE id = :id AND articleRequestKey = :failedKey")
   suspend fun restoreArticleRequest(id: Int, failedKey: String, previousKey: String?)
 
-  @Query("UPDATE bookmarks SET has_content = 1 WHERE id = :id AND articleRequestKey = :key")
-  suspend fun markArticleSaved(id: Int, key: String): Int
+  @Query("UPDATE bookmarks SET has_content = 1, word_count = :wordCount WHERE id = :id AND articleRequestKey = :key")
+  suspend fun markArticleSaved(id: Int, key: String, wordCount: Int): Int
 
-  @Query("UPDATE bookmarks SET has_content = 0, articleRequestKey = NULL WHERE id = :id")
+  @Query("""
+    UPDATE bookmarks SET reading_progress = :progress, last_read_at = :lastReadAt
+    WHERE id = :id AND url = :url AND has_content = 1
+  """)
+  suspend fun updateReadingPosition(id: Int, url: String, progress: Float, lastReadAt: Long): Int
+
+  @Query("UPDATE bookmarks SET has_content = 0, articleRequestKey = NULL, word_count = 0, reading_progress = 0, last_read_at = NULL WHERE id = :id")
   suspend fun clearArticle(id: Int)
 
-  @Query("UPDATE bookmarks SET has_content = 0, articleRequestKey = NULL WHERE has_content = 1 OR articleRequestKey IS NOT NULL")
+  @Query("UPDATE bookmarks SET has_content = 0, articleRequestKey = NULL, word_count = 0, reading_progress = 0, last_read_at = NULL WHERE has_content = 1 OR articleRequestKey IS NOT NULL")
   suspend fun clearArticles()
 
   @Query("UPDATE bookmarks SET metadataKey = :key WHERE id = :id AND url = :url")
@@ -131,16 +138,18 @@ interface BookmarksDao {
     filterByTags: Boolean,
     onlyHiddenTag: Boolean,
     hiddenTagId: Int?,
+    continueReading: Boolean = false,
   ): Flow<Int>
 
   @Transaction
-  @Query("SELECT * FROM bookmarks " + BOOKMARK_FILTER + " ORDER BY id DESC")
+  @Query("SELECT * FROM bookmarks " + BOOKMARK_FILTER + " ORDER BY CASE WHEN :continueReading THEN last_read_at END DESC, id DESC")
   fun getFilteredPagingBookmarks(
     searchText: String,
     tagIds: List<Int>,
     filterByTags: Boolean,
     onlyHiddenTag: Boolean,
     hiddenTagId: Int?,
+    continueReading: Boolean = false,
   ): PagingSource<Int, BookmarkWithTags>
 
   // Paging operations
