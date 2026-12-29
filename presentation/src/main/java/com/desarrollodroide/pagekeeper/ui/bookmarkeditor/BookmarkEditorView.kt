@@ -1,5 +1,7 @@
 package com.desarrollodroide.pagekeeper.ui.bookmarkeditor
 
+import androidx.compose.ui.res.stringResource
+import com.desarrollodroide.pagekeeper.R
 import com.desarrollodroide.pagekeeper.ui.components.CompactScreenHeader
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -206,7 +209,7 @@ fun BookmarkEditorView(
                         )
                         Spacer(modifier = Modifier.size(10.dp))
                         Text(
-                            text = if (isEdit) "Save" else "Add bookmark",
+                            text = if (isEdit) stringResource(R.string.action_save) else stringResource(R.string.bookmark_add),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.ExtraBold,
                         )
@@ -218,7 +221,7 @@ fun BookmarkEditorView(
         // Declared once, laid out two ways below.
         val linkSection: @Composable () -> Unit = {
             // Editing, it holds the title and excerpt as well as the link.
-            Section(title = if (isEdit) "Details" else "Link", color = MaterialTheme.colorScheme.primary) {
+            Section(title = if (isEdit) stringResource(R.string.bookmark_details) else stringResource(R.string.bookmark_link), color = MaterialTheme.colorScheme.primary) {
                 if (canEditUrl) {
                     FilledField(
                         value = url,
@@ -229,7 +232,7 @@ fun BookmarkEditorView(
                         // A check once the link looks fetchable, so the field confirms as well as
                         // complains.
                         trailingIcon = if (url.isNotBlank() && validUrl) Icons.Filled.CheckCircle else null,
-                        supportingText = bookmarkUrlProblem(url) ?: "https:// is added if you leave it out",
+                        supportingText = stringResource(bookmarkUrlProblem(url) ?: R.string.bookmark_link_scheme_hint),
                         // Without these the keyboard capitalises and autocorrects: typing
                         // google.es actually sent Google.es.
                         keyboardOptions = KeyboardOptions(
@@ -255,7 +258,7 @@ fun BookmarkEditorView(
                             BookmarkThumbnailPlaceholder(url = url, size = 56.dp)
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = hostOf(url).ifEmpty { "Link" },
+                                    text = hostOf(url).ifEmpty { stringResource(R.string.bookmark_link) },
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.ExtraBold,
                                     maxLines = 1,
@@ -278,11 +281,11 @@ fun BookmarkEditorView(
                 FilledField(
                     value = bookmarkTitle,
                     onValueChange = onBookmarkTitleChange,
-                    label = "Title",
-                    placeholder = "Title",
+                    label = stringResource(R.string.bookmark_title),
+                    placeholder = stringResource(R.string.bookmark_title),
                     leadingIcon = Icons.Outlined.Title,
                     isError = titleMissing,
-                    supportingText = if (titleMissing) "A bookmark needs a title" else null,
+                    supportingText = if (titleMissing) stringResource(R.string.bookmark_title_required) else null,
                     keyboardOptions = KeyboardOptions(
                         capitalization = KeyboardCapitalization.Sentences,
                         imeAction = ImeAction.Next,
@@ -293,8 +296,8 @@ fun BookmarkEditorView(
                     FilledField(
                         value = excerpt,
                         onValueChange = onExcerptChange,
-                        label = "Excerpt",
-                        placeholder = "A line or two about the page",
+                        label = stringResource(R.string.bookmark_excerpt),
+                        placeholder = stringResource(R.string.bookmark_excerpt_hint),
                         leadingIcon = Icons.AutoMirrored.Outlined.Notes,
                         singleLine = false,
                         keyboardOptions = KeyboardOptions(
@@ -305,7 +308,7 @@ fun BookmarkEditorView(
             }
         }
         val tagsSection: @Composable () -> Unit = {
-            Section(title = "Tags", color = MaterialTheme.colorScheme.tertiary) {
+            Section(title = stringResource(R.string.tags_title), color = MaterialTheme.colorScheme.tertiary) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.Top,
@@ -314,7 +317,7 @@ fun BookmarkEditorView(
                     FilledField(
                         value = newTag.value,
                         onValueChange = { newTag.value = it },
-                        placeholder = "New tag",
+                        placeholder = stringResource(R.string.tag_new),
                         leadingIcon = Icons.AutoMirrored.Outlined.Label,
                         modifier = Modifier.weight(1f),
                         keyboardOptions = KeyboardOptions(
@@ -322,6 +325,7 @@ fun BookmarkEditorView(
                             autoCorrectEnabled = false,
                             imeAction = ImeAction.Done,
                         ),
+                        keyboardActions = KeyboardActions(onDone = { addTypedTag() }),
                     )
                     // A tonal button: as bare text beside a field it did not read as something
                     // you press.
@@ -331,7 +335,7 @@ fun BookmarkEditorView(
                         shape = MaterialTheme.shapes.medium,
                         modifier = Modifier.height(FieldHeight),
                     ) {
-                        Text("Add")
+                        Text(stringResource(R.string.action_add))
                     }
                 }
 
@@ -349,7 +353,7 @@ fun BookmarkEditorView(
                 if (suggestions.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(16.dp))
                     Text(
-                        text = "Suggestions",
+                        text = stringResource(R.string.tag_suggestions),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -468,6 +472,7 @@ private fun FilledField(
     isError: Boolean = false,
     supportingText: String? = null,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
     trailingIcon: ImageVector? = null,
     label: String? = null,
     singleLine: Boolean = true,
@@ -480,7 +485,7 @@ private fun FilledField(
         placeholder = { Text(placeholder) },
         leadingIcon = { Icon(leadingIcon, contentDescription = null) },
         trailingIcon = trailingIcon?.let {
-            { Icon(it, contentDescription = "Valid link", tint = MaterialTheme.colorScheme.primary) }
+            { Icon(it, contentDescription = stringResource(R.string.bookmark_link_valid), tint = MaterialTheme.colorScheme.primary) }
         },
         supportingText = supportingText?.let { { Text(it) } },
         isError = isError,
@@ -489,6 +494,7 @@ private fun FilledField(
         maxLines = if (singleLine) 1 else 6,
         shape = MaterialTheme.shapes.large,
         keyboardOptions = keyboardOptions,
+        keyboardActions = keyboardActions,
         colors = TextFieldDefaults.colors(
             focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -521,7 +527,7 @@ private fun RemovableTagsView(
                 trailingIcon = {
                     Icon(
                         imageVector = Icons.Filled.Close,
-                        contentDescription = "Remove ${tag.name}",
+                        contentDescription = stringResource(R.string.tag_remove_named, tag.name),
                         modifier = Modifier.height(18.dp),
                     )
                 },
@@ -577,7 +583,7 @@ private fun BookmarkEditorPreview() {
     val newTag = remember { mutableStateOf("") }
 
     BookmarkEditorView(
-        title = "Add bookmark",
+        title = stringResource(R.string.bookmark_add),
         url = "",
         bookmarkEditorType = BookmarkEditorType.ADD_MANUALLY,
         assignedTags = assignedTags,
@@ -593,7 +599,7 @@ private fun BookmarkEditorPreview() {
 private fun BookmarkEditorEditPreview() {
     val tag1 = Tag(id = 1, name = "android", selected = true, nBookmarks = 0)
     BookmarkEditorView(
-        title = "Edit bookmark",
+        title = stringResource(R.string.bookmark_edit_title),
         url = "https://developer.android.com/jetpack/compose",
         bookmarkEditorType = BookmarkEditorType.EDIT,
         assignedTags = remember { mutableStateOf(listOf(tag1)) },

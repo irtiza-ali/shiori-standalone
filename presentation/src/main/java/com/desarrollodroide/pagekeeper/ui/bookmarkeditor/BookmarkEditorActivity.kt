@@ -13,6 +13,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.lifecycleScope
 import com.desarrollodroide.pagekeeper.ComposeSetup
+import com.desarrollodroide.pagekeeper.R
 import com.desarrollodroide.pagekeeper.helpers.ThemeManager
 import com.desarrollodroide.model.Bookmark
 import kotlinx.coroutines.launch
@@ -60,7 +61,7 @@ class BookmarkEditorActivity : ComponentActivity() {
                     sharedText = sharedText,
                 )
             } else {
-                Toast.makeText(this, "Invalid shared link", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, getString(R.string.share_invalid_link), Toast.LENGTH_LONG).show()
                 finish()
                 return
             }
@@ -73,17 +74,22 @@ class BookmarkEditorActivity : ComponentActivity() {
                 if (bookmarkViewModel.autoAddBookmark && isPlausibleBookmarkUrl(sharedUrl)) {
                     // Closing the activity ends the view model's scope, and the save with it.
                     if (bookmarkViewModel.autoAddBookmark(sharedUrl, title).await()) {
-                        Toast.makeText(this@BookmarkEditorActivity, "Bookmark saved", Toast.LENGTH_LONG).show()
+                        Toast.makeText(this@BookmarkEditorActivity, getString(R.string.bookmark_saved), Toast.LENGTH_LONG).show()
                         finish()
                     } else {
                         Toast.makeText(this@BookmarkEditorActivity, bookmarkViewModel.saveErrorMessage, Toast.LENGTH_LONG).show()
-                        setupBookmarkEditor(BookmarkEditorType.ADD, sharedUrl, title)
+                        if (bookmarkViewModel.lastSaveWasDuplicate) finish()
+                        else setupBookmarkEditor(BookmarkEditorType.ADD_MANUALLY, sharedUrl, title)
                     }
                 } else {
-                    setupBookmarkEditor(BookmarkEditorType.ADD, sharedUrl, title)
+                    setupBookmarkEditor(
+                        if (isPlausibleBookmarkUrl(sharedUrl)) BookmarkEditorType.ADD else BookmarkEditorType.ADD_MANUALLY,
+                        sharedUrl,
+                        title,
+                    )
                 }
             } else {
-                Toast.makeText(this@BookmarkEditorActivity, "No shared URL found", Toast.LENGTH_LONG).show()
+                Toast.makeText(this@BookmarkEditorActivity, getString(R.string.share_no_link), Toast.LENGTH_LONG).show()
                 finish()
             }
         }
@@ -99,7 +105,7 @@ class BookmarkEditorActivity : ComponentActivity() {
                     color = MaterialTheme.colorScheme.surface,
                 ) {
                     BookmarkEditorScreen(
-                        pageTitle = if (type == BookmarkEditorType.ADD_MANUALLY) "Add a link" else "Save to Shiori",
+                        pageTitle = getString(if (type == BookmarkEditorType.ADD_MANUALLY) R.string.bookmark_add_link else R.string.bookmark_share_title),
                         bookmarkEditorType = type,
                         bookmark = Bookmark(
                             url = url,

@@ -192,11 +192,13 @@ class LocalBookmarkLibrary(
             queueMaintenance(current, refresh = true, includeArticle = false)
         }
 
-    internal suspend fun queueLibraryMaintenance(refresh: Boolean) {
+    private val librarySweep = Mutex()
+
+    internal suspend fun queueLibraryMaintenance(refresh: Boolean) = librarySweep.withLock {
         var afterId = Long.MIN_VALUE
         while (true) {
             val page = bookmarks.maintenancePage(afterId, 100)
-            if (page.isEmpty()) return
+            if (page.isEmpty()) return@withLock
             for (row in page) queueMaintenance(row, refresh, includeArticle = true)
             afterId = page.last().id.toLong()
         }
@@ -298,8 +300,8 @@ class LocalBookmarkLibrary(
             val trimmed = name.trim()
             require(trimmed.isNotEmpty())
             val existing = tags.getAllTags().first()
-            require(existing.none { it.id != tagId && it.name.equals(trimmed, ignoreCase = true) }) {
-                "A tag with this name already exists"
+            if (existing.any { it.id != tagId && it.name.equals(trimmed, ignoreCase = true) }) {
+                throw DuplicateTagNameException()
             }
             tags.renameTag(tagId, trimmed)
             existing.firstOrNull { it.id == tagId }?.copy(name = trimmed)?.toDomainModel()
@@ -350,3 +352,5 @@ internal fun nextStandaloneBookmarkId(currentMaximum: Int): Int {
 }
 
 class DuplicateBookmarkException : IllegalArgumentException("This link is already in your library")
+
+class DuplicateTagNameException : IllegalArgumentException("A tag with this name already exists")

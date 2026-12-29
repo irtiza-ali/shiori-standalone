@@ -1,5 +1,7 @@
 package com.desarrollodroide.pagekeeper.ui.readablecontent
 
+import androidx.compose.ui.res.stringResource
+import com.desarrollodroide.pagekeeper.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -9,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -64,7 +67,6 @@ import androidx.compose.ui.unit.dp
 import com.desarrollodroide.data.local.preferences.ReaderBackground
 import com.desarrollodroide.model.BookmarkAnnotation
 import com.desarrollodroide.model.HighlightColor
-import java.util.Locale
 
 @Composable
 internal fun HighlightPill(
@@ -84,11 +86,11 @@ internal fun HighlightPill(
         ) {
             HighlightSwatches(annotation.color, articleSurface, background, onColor)
             IconButton(onClick = onEdit) {
-                Icon(Icons.Outlined.Edit, if (annotation.note.isNullOrBlank()) "Add note" else "Edit note")
+                Icon(Icons.Outlined.Edit, if (annotation.note.isNullOrBlank()) stringResource(R.string.reader_add_note) else stringResource(R.string.reader_edit_note))
             }
-            IconButton(onClick = onCopy) { Icon(Icons.Outlined.ContentCopy, "Copy quote") }
+            IconButton(onClick = onCopy) { Icon(Icons.Outlined.ContentCopy, stringResource(R.string.reader_copy_quote)) }
             IconButton(onClick = onRemove) {
-                Icon(Icons.Outlined.Delete, "Remove highlight", tint = MaterialTheme.colorScheme.error)
+                Icon(Icons.Outlined.Delete, stringResource(R.string.reader_remove_highlight), tint = MaterialTheme.colorScheme.error)
             }
         }
     }
@@ -107,7 +109,12 @@ private fun HighlightSwatches(
             onClick = { onColor(color) },
             modifier = Modifier.size(40.dp).semantics { selected = color == current },
         ) {
-            val label = "${color.name.lowercase(Locale.ROOT).replaceFirstChar(Char::uppercase)} highlight"
+            val label = stringResource(when (color) {
+                HighlightColor.YELLOW -> R.string.highlight_yellow
+                HighlightColor.GREEN -> R.string.highlight_green
+                HighlightColor.BLUE -> R.string.highlight_blue
+                HighlightColor.PINK -> R.string.highlight_pink
+            })
             Box(Modifier.size(24.dp).clip(CircleShape).background(ink.background), contentAlignment = Alignment.Center) {
                 Icon(
                     Icons.Filled.Check, label,
@@ -155,13 +162,13 @@ internal fun AnnotationNoteCard(
                 QuoteCard(annotation, articleSurface, background)
                 Row { HighlightSwatches(annotation.color, articleSurface, background, onColor) }
             } else {
-                Text("Note on this article", style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.reader_note_on_article), style = MaterialTheme.typography.titleMedium)
             }
             TextField(
                 value = draft,
                 onValueChange = onDraftChange,
                 modifier = Modifier.fillMaxWidth().focusRequester(focus),
-                label = { Text("Note") },
+                label = { Text(stringResource(R.string.reader_note)) },
                 minLines = 2,
                 maxLines = 5,
                 shape = RoundedCornerShape(16.dp),
@@ -176,12 +183,12 @@ internal fun AnnotationNoteCard(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 if (!annotation?.note.isNullOrBlank()) {
                     IconButton(onClick = onRemoveNote) {
-                        Icon(Icons.Outlined.Delete, "Delete note", tint = MaterialTheme.colorScheme.error)
+                        Icon(Icons.Outlined.Delete, stringResource(R.string.reader_delete_note), tint = MaterialTheme.colorScheme.error)
                     }
                 }
                 Box(Modifier.weight(1f))
-                TextButton(onClick = onClose) { Text("Cancel") }
-                Button(onClick = { onSave(draft.trim()) }, enabled = draft.isNotBlank() && !saving) { Text("Save") }
+                TextButton(onClick = onClose) { Text(stringResource(R.string.action_cancel)) }
+                Button(onClick = { onSave(draft.trim()) }, enabled = draft.isNotBlank() && !saving) { Text(stringResource(R.string.action_save)) }
             }
         }
     }
@@ -204,16 +211,16 @@ internal fun ArticleAnnotationsSheet(
     var filter by rememberSaveable { mutableStateOf(AnnotationFilter.ALL) }
     val filtered = remember(annotations, filter) { annotations.filter(filter::includes) }
     ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Notes & Highlights", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                IconButton(onClick = onClose) { Icon(Icons.Filled.Close, "Close notes and highlights") }
+                Text(stringResource(R.string.reader_annotations), modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                IconButton(onClick = onClose) { Icon(Icons.Filled.Close, stringResource(R.string.reader_close_annotations)) }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onNewNote) { Text("+ Note") }
+                TextButton(onClick = onNewNote) { Text(stringResource(R.string.reader_new_note)) }
                 Box(Modifier.weight(1f))
-                IconButton(onClick = onCopy, enabled = annotations.isNotEmpty()) { Icon(Icons.Outlined.ContentCopy, "Copy all") }
-                IconButton(onClick = onShare, enabled = annotations.isNotEmpty()) { Icon(Icons.Outlined.Share, "Share all") }
+                IconButton(onClick = onCopy, enabled = annotations.isNotEmpty()) { Icon(Icons.Outlined.ContentCopy, stringResource(R.string.reader_copy_all)) }
+                IconButton(onClick = onShare, enabled = annotations.isNotEmpty()) { Icon(Icons.Outlined.Share, stringResource(R.string.reader_share_all)) }
             }
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                 AnnotationFilter.entries.forEachIndexed { index, item ->
@@ -221,15 +228,24 @@ internal fun ArticleAnnotationsSheet(
                         selected = filter == item,
                         onClick = { filter = item },
                         shape = SegmentedButtonDefaults.itemShape(index, AnnotationFilter.entries.size),
-                    ) { Text(item.label) }
+                    ) { Text(stringResource(when (item) {
+                        AnnotationFilter.ALL -> R.string.filter_all
+                        AnnotationFilter.NOTES -> R.string.reader_notes_filter
+                        AnnotationFilter.HIGHLIGHTS -> R.string.reader_highlights_filter
+                    })) }
                 }
             }
             if (filtered.isEmpty()) {
-                Text("No ${filter.label.lowercase(Locale.ROOT).takeUnless { filter == AnnotationFilter.ALL } ?: "annotations"} yet",
+                Text(stringResource(when (filter) {
+                    AnnotationFilter.ALL -> R.string.reader_no_annotations
+                    AnnotationFilter.NOTES -> R.string.reader_no_notes
+                    AnnotationFilter.HIGHLIGHTS -> R.string.reader_no_highlights
+                }),
                     modifier = Modifier.padding(vertical = 24.dp))
             } else {
                 LazyColumn(
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp).padding(vertical = 8.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 8.dp, bottom = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(filtered, key = { it.id }) { annotation ->
@@ -245,9 +261,9 @@ internal fun ArticleAnnotationsSheet(
                                         Text(it, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
                                     }
                                 }
-                                IconButton(onClick = { onEdit(annotation.id) }) { Icon(Icons.Outlined.Edit, "Edit annotation") }
+                                IconButton(onClick = { onEdit(annotation.id) }) { Icon(Icons.Outlined.Edit, stringResource(R.string.reader_edit_annotation)) }
                                 IconButton(onClick = { onDelete(annotation.id) }) {
-                                    Icon(Icons.Outlined.Delete, "Delete annotation", tint = MaterialTheme.colorScheme.error)
+                                    Icon(Icons.Outlined.Delete, stringResource(R.string.reader_delete_annotation), tint = MaterialTheme.colorScheme.error)
                                 }
                             }
                         }

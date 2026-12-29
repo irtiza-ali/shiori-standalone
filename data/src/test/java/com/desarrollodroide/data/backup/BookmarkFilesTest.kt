@@ -86,10 +86,12 @@ class BookmarkFilesTest {
     @Test
     fun `a large library round trips from a short-reading provider`() {
         val article = "<p>" + "Offline reading from a large collection. ".repeat(1200) + "</p>"
+        val excerpt = "Context for a saved link with tags and metadata. ".repeat(14)
         val original = PortableLibrary((1..20_000).map { index ->
             PortableBookmark(
                 url = "https://example.com/$index",
                 title = "Bookmark $index",
+                excerpt = excerpt,
                 tags = listOf("Reading", "Shelf ${index % 127}"),
                 article = article.takeIf { index % 40 == 0 },
             )

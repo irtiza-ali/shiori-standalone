@@ -37,7 +37,7 @@ class StandaloneMigrationTest {
     fun migrationLeavesOversizedLegacyCopiesIntactAndOpensTheLibrary() = checkUpgradeFrom(11, oversized = true)
 
     private fun checkUpgradeFrom(version: Int, oversized: Boolean = false) = runBlocking {
-        val html = if (oversized) "<p>" + "x".repeat(4 * 1024 * 1024) + "</p>" else "<p>Saved article</p>"
+        val html = if (oversized) "<p>" + "x".repeat(4 * 1024 * 1024) + "</p>" else "<p>Saved article café</p>"
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val file = File.createTempFile("migration-v$version-", ".db", context.cacheDir)
         try {
@@ -110,6 +110,7 @@ class StandaloneMigrationTest {
                     BookmarksDatabase.MIGRATION_11_12,
                     BookmarksDatabase.MIGRATION_12_13,
                     BookmarksDatabase.MIGRATION_13_14,
+                    BookmarksDatabase.MIGRATION_14_15,
                 )
                 .build()
             try {
@@ -127,9 +128,10 @@ class StandaloneMigrationTest {
                     migrated.tagDao().observeTagsWithCounts().first().associate { it.name to it.nBookmarks },
                 )
                 assertEquals(emptyList<Any>(), migrated.annotationsDao().observe(10).first())
-                assertEquals(if (oversized) 0 else 2, bookmark.bookmark.wordCount)
+                assertEquals(if (oversized) 0 else 3, bookmark.bookmark.wordCount)
                 assertEquals(0f, bookmark.bookmark.readingProgress, 0f)
                 assertNull(bookmark.bookmark.lastReadAt)
+                assertEquals(html.toByteArray(Charsets.UTF_8).size.toLong(), migrated.bookmarkHtmlDao().observeArticleBytes().first())
                 if (oversized) {
                     migrated.openHelper.readableDatabase.query(
                         "SELECT length(readableContentHtml) FROM bookmark_html WHERE id = 10",

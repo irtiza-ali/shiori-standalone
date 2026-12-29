@@ -1,5 +1,8 @@
 package com.desarrollodroide.pagekeeper.ui.bookmarkeditor
 
+import androidx.annotation.StringRes
+import com.desarrollodroide.pagekeeper.R
+
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -50,7 +53,7 @@ class BookmarkViewModel(
         title: String,
     ): Deferred<Boolean> {
         if (!isPlausibleBookmarkUrl(url)) {
-            saveErrorMessage = "That does not look like a link"
+            saveErrorMessage = R.string.bookmark_link_invalid
             return CompletableDeferred(false)
         }
         return autoAddJob ?: saveBookmark(
@@ -68,8 +71,11 @@ class BookmarkViewModel(
         localLibrary.edit(bookmark, editedFields)
     }
 
-    var saveErrorMessage: String = "Could not save bookmark"
+    @get:StringRes
+    var saveErrorMessage: Int = R.string.bookmark_save_failed
         private set
+
+    val lastSaveWasDuplicate get() = saveErrorMessage == R.string.bookmark_already_saved
 
     private fun save(write: suspend () -> Unit): Deferred<Boolean> = viewModelScope.async {
         try {
@@ -78,8 +84,9 @@ class BookmarkViewModel(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            saveErrorMessage = if (e is DuplicateBookmarkException) e.message.orEmpty() else "Could not save bookmark"
-            Log.e("BookmarkViewModel", saveErrorMessage, e)
+            saveErrorMessage = if (e is DuplicateBookmarkException) R.string.bookmark_already_saved
+            else R.string.bookmark_save_failed
+            Log.e("BookmarkViewModel", "Could not save bookmark", e)
             false
         }
     }

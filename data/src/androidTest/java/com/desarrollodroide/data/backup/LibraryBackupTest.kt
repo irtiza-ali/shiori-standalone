@@ -14,6 +14,7 @@ import com.desarrollodroide.data.website.BookmarkThumbnails
 import com.desarrollodroide.data.website.storeArticle
 import com.desarrollodroide.model.Bookmark
 import com.desarrollodroide.model.BookmarkAnnotation
+import com.desarrollodroide.data.local.preferences.ReaderBackground
 import com.desarrollodroide.model.HighlightColor
 import com.desarrollodroide.model.Tag
 import java.io.ByteArrayOutputStream
@@ -149,6 +150,8 @@ class LibraryBackupTest {
             sourcePreferences.setCompactView(true)
             sourcePreferences.setAutoDownloadArticles(false)
             sourcePreferences.setTheme(ThemeMode.DARK)
+            sourcePreferences.updateReaderStyle { it.copy(background = ReaderBackground.SEPIA, showImages = false) }
+            sourcePreferences.setLastHighlightColor(HighlightColor.PINK)
 
             val output = ByteArrayOutputStream()
             assertEquals(1, writer.export(BookmarkFileFormat.ZIP) { output })
@@ -183,6 +186,9 @@ class LibraryBackupTest {
             assertTrue(targetPreferences.compactViewFlow.first())
             assertEquals(false, targetPreferences.autoDownloadArticlesFlow.first())
             assertEquals(ThemeMode.DARK, targetPreferences.getThemeMode())
+            assertEquals(ReaderBackground.SEPIA, targetPreferences.readerStyleFlow.first().background)
+            assertEquals(false, targetPreferences.readerStyleFlow.first().showImages)
+            assertEquals(HighlightColor.PINK, targetPreferences.lastHighlightColor.first())
         } finally {
             source.close()
             target.close()

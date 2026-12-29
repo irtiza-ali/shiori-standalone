@@ -87,7 +87,7 @@ Use **Settings → Backup and import** to move your library between devices.
   become tags. HTML carries bookmark links, titles, dates, descriptions, and tags.
 - Export JSON for portable bookmark metadata and tags.
 - Export a full ZIP to include offline articles, previously saved article images, available
-  bookmark thumbnails, tags, and portable standalone settings. Store the ZIP
+  bookmark thumbnails, tags, and portable standalone settings, including reader style and highlight color. Store the ZIP
   somewhere you can access from the new device.
 
 Import defaults to **Merge**. Matching links ignore URL fragments. Merge combines
@@ -118,8 +118,8 @@ the compatibility matrix, and the checks required before a stable release.
 python3 data/src/test/python/test_standalone_integrity.py
 ```
 
-Room v14 stores article annotations alongside bookmarks and reading positions and indexes the Continue reading sort order.
-The upgrade keeps existing offline articles. ZIP backups still use format v1.
+Room v15 stores article annotations alongside bookmarks and reading positions and indexes the Continue reading sort order.
+The upgrade keeps existing offline articles and records their UTF-8 byte sizes for Settings. ZIP backups still use format v1. Backups allow up to 20,000 bookmarks and 24 MiB of bookmark JSON. Full ZIP backups have a separate 48 MiB uncompressed limit.
 Restoring an offline article recalculates its word count. Reading positions
 are stored on the device.
 

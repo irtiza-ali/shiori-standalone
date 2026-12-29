@@ -1,6 +1,5 @@
 package com.desarrollodroide.pagekeeper.navigation
 
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.lifecycle.ViewModelStoreOwner
 import org.koin.androidx.compose.koinViewModel
@@ -25,14 +24,9 @@ import com.desarrollodroide.pagekeeper.ui.bookmarkeditor.BookmarkEditorType
 @Composable
 fun HomeNavGraph(
     feedViewModel: FeedViewModel,
-    onFinish: () -> Unit,
     openUrlInBrowser: (String) -> Unit,
 ) {
     val navController = rememberNavController()
-
-    BackHandler {
-        onFinish()
-    }
 
     NavHost(
         navController = navController,

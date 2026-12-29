@@ -1,5 +1,7 @@
 package com.desarrollodroide.pagekeeper.ui.bookmarkeditor
 
+import com.desarrollodroide.pagekeeper.R
+
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -178,8 +180,8 @@ class BookmarkUrlTest {
 
     @Test
     fun `a single word is told how to be taken as an address`() {
-        assertEquals("On your own network? Type http:// before it", bookmarkUrlProblem("nas"))
-        assertEquals("That does not look like a link", bookmarkUrlProblem("not a url at all"))
+        assertEquals(R.string.bookmark_link_add_http, bookmarkUrlProblem("nas"))
+        assertEquals(R.string.bookmark_link_invalid, bookmarkUrlProblem("not a url at all"))
         assertEquals(null, bookmarkUrlProblem("http://nas"))
         assertEquals(null, bookmarkUrlProblem(""))
     }

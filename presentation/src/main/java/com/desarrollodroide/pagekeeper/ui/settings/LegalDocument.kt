@@ -1,6 +1,5 @@
 package com.desarrollodroide.pagekeeper.ui.settings
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,7 +41,6 @@ fun LegalDocumentScreen(
     sections: List<LegalSection>,
     onBack: () -> Unit,
 ) {
-    BackHandler { onBack() }
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),

@@ -1,5 +1,6 @@
 package com.desarrollodroide.pagekeeper.ui.feed
 
+import androidx.compose.ui.res.pluralStringResource
 import com.desarrollodroide.pagekeeper.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
@@ -46,6 +47,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -121,7 +125,7 @@ fun CategoriesView(
                     ) {
                         Icon(Icons.Outlined.Sell, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
-                        Text("No tags yet", style = MaterialTheme.typography.bodyLarge)
+                        Text(stringResource(R.string.tags_empty), style = MaterialTheme.typography.bodyLarge)
                     }
                 } else {
                     TagSearchField(
@@ -136,7 +140,7 @@ fun CategoriesView(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = if (selectedNames.isEmpty()) "All tags" else "${selectedNames.size} applied",
+                            text = if (selectedNames.isEmpty()) stringResource(R.string.tag_all) else stringResource(R.string.tags_applied, selectedNames.size),
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier
@@ -162,7 +166,7 @@ fun CategoriesView(
                     }
                     if (visibleTags.isEmpty()) {
                         Text(
-                            text = "No tags match “${query.trim()}”",
+                            text = stringResource(R.string.tag_no_results_query, query.trim()),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 4.dp, vertical = 16.dp),
@@ -193,7 +197,7 @@ fun CategoriesView(
                         onFilterHiddenTag(false)
                     },
                 ) {
-                    Text("Clear")
+                    Text(stringResource(R.string.action_clear))
                 }
                 Button(
                     onClick = onDismiss,
@@ -201,7 +205,7 @@ fun CategoriesView(
                         .weight(1f)
                         .height(56.dp),
                 ) {
-                    Text("Done", style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.action_done), style = MaterialTheme.typography.titleMedium)
                 }
             }
         }
@@ -214,15 +218,15 @@ fun CategoriesView(
  */
 @Composable
 internal fun SortToggle(sortByName: Boolean, onChange: (Boolean) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+    Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         SortOption(
-            label = "Most used",
+            label = stringResource(R.string.tags_sort_popular),
             selected = !sortByName,
             shape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp, topEnd = 6.dp, bottomEnd = 6.dp),
             onClick = { onChange(false) },
         )
         SortOption(
-            label = "A–Z",
+            label = stringResource(R.string.tags_sort_name),
             selected = sortByName,
             shape = RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp, topEnd = 20.dp, bottomEnd = 20.dp),
             onClick = { onChange(true) },
@@ -235,7 +239,7 @@ private fun SortOption(label: String, selected: Boolean, shape: RoundedCornerSha
     Surface(
         selected = selected,
         onClick = onClick,
-        modifier = Modifier.height(40.dp),
+        modifier = Modifier.height(40.dp).semantics { role = Role.RadioButton },
         // The chosen one goes fully round, the Expressive way of saying "this one".
         shape = if (selected) RoundedCornerShape(20.dp) else shape,
         color = if (selected) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -254,6 +258,7 @@ internal fun TagSearchField(
     tagCount: Int,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
 ) {
+    val searchLabel = stringResource(R.string.tag_search)
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -276,14 +281,14 @@ internal fun TagSearchField(
                 onValueChange = onQueryChange,
                 modifier = Modifier
                     .weight(1f)
-                    .semantics { contentDescription = "Search tags" },
+                    .semantics { contentDescription = searchLabel },
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 decorationBox = { inner ->
                     if (query.isEmpty()) {
                         Text(
-                            text = "Search $tagCount tags",
+                            text = pluralStringResource(R.plurals.tag_search_count, tagCount, tagCount),
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -295,7 +300,7 @@ internal fun TagSearchField(
                 IconButton(onClick = { onQueryChange("") }) {
                     Icon(
                         imageVector = Icons.Filled.Close,
-                        contentDescription = "Clear tag search",
+                        contentDescription = stringResource(R.string.tag_search_clear),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -368,9 +373,9 @@ private fun HiddenTagCard(
                 )
                 Spacer(Modifier.width(12.dp))
                 Column {
-                    Text("Hidden: ${tagToHide.name}", style = MaterialTheme.typography.titleSmall)
+                    Text(stringResource(R.string.tag_hidden_name, tagToHide.name), style = MaterialTheme.typography.titleSmall)
                     Text(
-                        "Bookmarks with this tag are kept out of the library.",
+                        stringResource(R.string.hidden_tag_explanation),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -385,7 +390,7 @@ private fun HiddenTagCard(
                         onFilterHiddenTag(false)
                     },
                     shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                ) { Text("All") }
+                ) { Text(stringResource(R.string.filter_all)) }
                 SegmentedButton(
                     selected = selectedOptionIndex == 1,
                     onClick = {
@@ -393,7 +398,7 @@ private fun HiddenTagCard(
                         onFilterHiddenTag(true)
                     },
                     shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                ) { Text("Hidden tag") }
+                ) { Text(stringResource(R.string.hidden_tag_single)) }
             }
         }
     }

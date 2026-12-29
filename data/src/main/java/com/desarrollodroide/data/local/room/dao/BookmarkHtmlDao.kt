@@ -31,7 +31,7 @@ interface BookmarkHtmlDao {
     @Query("SELECT * FROM bookmark_html WHERE id = :bookmarkId")
     fun observeBookmarkHtml(bookmarkId: Int): Flow<BookmarkHtmlEntity?>
 
-    @Query("SELECT COALESCE(SUM(length(CAST(readableContentHtml AS BLOB))), 0) FROM bookmark_html")
+    @Query("SELECT COALESCE(SUM(html_bytes), 0) FROM bookmark_html INDEXED BY index_bookmark_html_html_bytes")
     fun observeArticleBytes(): Flow<Long>
 
     @Query("DELETE FROM bookmark_html WHERE id = :bookmarkId")

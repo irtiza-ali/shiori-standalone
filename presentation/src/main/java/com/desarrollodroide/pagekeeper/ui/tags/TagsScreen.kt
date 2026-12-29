@@ -1,11 +1,11 @@
 package com.desarrollodroide.pagekeeper.ui.tags
 
+import androidx.compose.ui.res.pluralStringResource
 import com.desarrollodroide.pagekeeper.R
 import androidx.compose.ui.res.stringResource
 import com.desarrollodroide.pagekeeper.ui.components.CompactScreenHeader
 import androidx.compose.material.icons.outlined.NewLabel
 import com.desarrollodroide.pagekeeper.ui.components.DialogTone
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -103,7 +103,6 @@ fun TagsScreen(
     onBack: () -> Unit,
     onOpenTag: ((Tag) -> Unit)? = null,
 ) {
-    BackHandler { onBack() }
 
     val loadedTags by tagsViewModel.tags.collectAsStateWithLifecycle()
     val tags = loadedTags.orEmpty()
@@ -119,8 +118,9 @@ fun TagsScreen(
     var tagBeingDeleted by rememberSaveable(stateSaver = TagSaver) { mutableStateOf<Tag?>(null) }
     var isCreating by rememberSaveable { mutableStateOf(false) }
 
-    LaunchedEffect(actionError) {
-        actionError?.let {
+    val errorMessage = actionError?.let { stringResource(it) }
+    LaunchedEffect(errorMessage) {
+        errorMessage?.let {
             snackbarHostState.showSnackbar(it)
             tagsViewModel.clearActionError()
         }
@@ -147,7 +147,7 @@ fun TagsScreen(
             ) {
                 Icon(Icons.Default.Add, contentDescription = null)
                 Text(
-                    text = "New tag",
+                    text = stringResource(R.string.tag_new),
                     modifier = Modifier.padding(start = 8.dp),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.ExtraBold,
@@ -185,8 +185,8 @@ fun TagsScreen(
 
     if (isCreating) {
         TagNameDialog(
-            title = "New tag",
-            confirmLabel = "Create",
+            title = stringResource(R.string.tag_new),
+            confirmLabel = stringResource(R.string.action_create),
             icon = Icons.Outlined.NewLabel,
             tone = DialogTone.Brand,
             initialName = "",
@@ -201,8 +201,8 @@ fun TagsScreen(
 
     tagBeingEdited?.let { tag ->
         TagNameDialog(
-            title = "Rename tag",
-            confirmLabel = "Rename",
+            title = stringResource(R.string.tag_rename),
+            confirmLabel = stringResource(R.string.action_rename),
             initialName = tag.name,
             existingNames = tags.map { it.name } - tag.name,
             onDismiss = { tagBeingEdited = null },
@@ -241,7 +241,7 @@ private fun TagsHeader(
     onBack: () -> Unit,
 ) {
     Column {
-        CompactScreenHeader(title = "Tags", onBack = onBack)
+        CompactScreenHeader(title = stringResource(R.string.tags_title), onBack = onBack)
         if (showSearch) {
             Box(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp)) {
                 TagSearchField(
@@ -360,7 +360,7 @@ internal fun TagsList(
             if (entries.isEmpty()) {
                 item(key = "no-match", contentType = "no-match") {
                     Text(
-                        text = "No tags match",
+                        text = stringResource(R.string.tag_no_results),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 32.dp),
@@ -537,7 +537,7 @@ private fun TagRow(
             .background(rowColor)
             .then(
                 if (onOpen != null) {
-                    Modifier.clickable(onClickLabel = "Show bookmarks tagged ${tag.name}", onClick = onOpen)
+                    Modifier.clickable(onClickLabel = stringResource(R.string.tag_show_bookmarks, tag.name), onClick = onOpen)
                 } else {
                     Modifier
                 }
@@ -566,9 +566,8 @@ private fun TagRow(
                 }
                 Text(
                     text = when (tag.nBookmarks) {
-                        0 -> "No bookmarks"
-                        1 -> "1 bookmark"
-                        else -> "${tag.nBookmarks} bookmarks"
+                        0 -> stringResource(R.string.tag_no_bookmarks)
+                        else -> pluralStringResource(R.plurals.tag_bookmark_count, tag.nBookmarks, tag.nBookmarks)
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -580,7 +579,7 @@ private fun TagRow(
             IconButton(onClick = { menuExpanded = true }) {
                 Icon(
                     Icons.Filled.MoreVert,
-                    contentDescription = "Actions for ${tag.name}",
+                    contentDescription = stringResource(R.string.tag_actions, tag.name),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -589,7 +588,7 @@ private fun TagRow(
                 onDismissRequest = { menuExpanded = false },
             ) {
                 DropdownMenuItem(
-                    text = { Text("Rename") },
+                    text = { Text(stringResource(R.string.action_rename)) },
                     onClick = {
                         menuExpanded = false
                         onRename()
@@ -598,7 +597,7 @@ private fun TagRow(
                 )
                 if (onDelete != null) {
                     DropdownMenuItem(
-                        text = { Text("Delete") },
+                        text = { Text(stringResource(R.string.action_delete)) },
                         onClick = {
                             menuExpanded = false
                             onDelete()
@@ -638,20 +637,20 @@ private fun TagsLoadError(modifier: Modifier = Modifier, onRetry: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
-            text = "Couldn't load tags",
+            text = stringResource(R.string.tags_load_failed),
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Black,
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
         )
         Text(
-            text = "Try loading your tags again.",
+            text = stringResource(R.string.tags_load_retry),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
         FilledTonalButton(onClick = onRetry, modifier = Modifier.padding(top = 8.dp)) {
-            Text("Retry")
+            Text(stringResource(R.string.action_retry))
         }
     }
 }
@@ -680,14 +679,14 @@ private fun EmptyTags(modifier: Modifier = Modifier) {
         }
         Text(
             modifier = Modifier.padding(top = 16.dp),
-            text = "No tags yet",
+            text = stringResource(R.string.tags_empty),
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Black,
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
         )
         Text(
-            text = "Tags you add to bookmarks show up here, and you can rename or remove them.",
+            text = stringResource(R.string.tags_empty_detail),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,

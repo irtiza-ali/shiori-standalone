@@ -1,12 +1,12 @@
 package com.desarrollodroide.pagekeeper.ui.settings
 
+import com.desarrollodroide.pagekeeper.R
 import com.desarrollodroide.pagekeeper.ui.components.CompactScreenHeader
 import androidx.compose.ui.text.style.TextAlign
 import com.desarrollodroide.pagekeeper.ui.components.DialogDismissButton
 import com.desarrollodroide.pagekeeper.ui.components.DialogConfirmButton
 import com.desarrollodroide.pagekeeper.ui.components.ShioriAlertDialog
 import com.desarrollodroide.pagekeeper.ui.components.DialogTone
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -103,9 +103,6 @@ internal fun SettingsScreen(
     onNavigateToTags: () -> Unit,
     onBack: () -> Unit
 ) {
-    BackHandler {
-        onBack()
-    }
     val tagsUiState by settingsViewModel.tagsState.collectAsStateWithLifecycle()
     val tagToHide by settingsViewModel.tagToHide.collectAsStateWithLifecycle()
     val compactView by settingsViewModel.compactView.collectAsStateWithLifecycle()
@@ -130,7 +127,7 @@ internal fun SettingsScreen(
     }
 
     Scaffold(
-        topBar = { CompactScreenHeader(title = "Settings", onBack = onBack) },
+        topBar = { CompactScreenHeader(title = stringResource(R.string.settings_title), onBack = onBack) },
         snackbarHost = { SnackbarHost(snackbarHost) },
         containerColor = MaterialTheme.colorScheme.surface
     ) { paddingValues ->
@@ -282,8 +279,8 @@ private fun VersionFooter() {
     ) {
         VersionPill(
             icon = Icons.Default.Smartphone,
-            text = "App v${BuildConfig.VERSION_NAME}",
-            contentDescription = "App version",
+            text = stringResource(R.string.settings_version, BuildConfig.VERSION_NAME),
+            contentDescription = stringResource(R.string.settings_version_label),
         )
     }
 }

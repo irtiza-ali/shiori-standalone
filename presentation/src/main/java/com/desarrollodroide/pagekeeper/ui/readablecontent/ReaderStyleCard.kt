@@ -1,5 +1,7 @@
 package com.desarrollodroide.pagekeeper.ui.readablecontent
 
+import androidx.compose.ui.res.stringResource
+import com.desarrollodroide.pagekeeper.R
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -34,7 +36,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -66,13 +71,13 @@ internal fun ReaderStyleCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    "Reader style",
+                    stringResource(R.string.reader_style),
                     style = MaterialTheme.typography.titleMedium,
                     color = scheme.onPrimaryContainer,
                     modifier = Modifier.weight(1f),
                 )
                 IconButton(onClick = onClose) {
-                    Icon(Icons.Filled.Close, "Close reader style", tint = scheme.onPrimaryContainer)
+                    Icon(Icons.Filled.Close, stringResource(R.string.reader_style_close), tint = scheme.onPrimaryContainer)
                 }
             }
             Box(
@@ -82,38 +87,39 @@ internal fun ReaderStyleCard(
             ) {
                 Column(Modifier.verticalScroll(scroll).padding(end = 10.dp, bottom = 8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Text size", modifier = Modifier.weight(1f))
+                        Text(stringResource(R.string.reader_text_size), modifier = Modifier.weight(1f))
                         val index = fontSize.ordinal
                         IconButton(
                             onClick = { onFontSize(ReaderFontSize.entries[index - 1]) },
                             enabled = index > 0,
-                        ) { Icon(Icons.Filled.ExpandMore, "Smaller text") }
-                        Text("${fontSize.percent}%")
+                        ) { Icon(Icons.Filled.ExpandMore, stringResource(R.string.reader_smaller)) }
+                        Text(stringResource(R.string.reader_font_percent, fontSize.percent))
                         IconButton(
                             onClick = { onFontSize(ReaderFontSize.entries[index + 1]) },
                             enabled = index < ReaderFontSize.entries.lastIndex,
-                        ) { Icon(Icons.Filled.ExpandLess, "Larger text") }
+                        ) { Icon(Icons.Filled.ExpandLess, stringResource(R.string.reader_larger)) }
                     }
-                    StyleOptions("Background", ReaderBackground.entries, style.background, listOf("App", "Paper", "Sepia", "Dark")) {
+                    StyleOptions(stringResource(R.string.reader_background), ReaderBackground.entries, style.background, listOf(stringResource(R.string.reader_background_app), stringResource(R.string.reader_background_paper), stringResource(R.string.reader_background_sepia), stringResource(R.string.reader_background_dark))) {
                         onStyleChange { style -> style.copy(background = it) }
                     }
-                    val spacing = listOf("Compact", "Standard", "Roomy")
-                    StyleOptions("Line spacing", ReaderSpacing.entries, style.lineSpacing, spacing) {
+                    val spacing = listOf(stringResource(R.string.reader_spacing_compact), stringResource(R.string.reader_spacing_standard), stringResource(R.string.reader_spacing_roomy))
+                    StyleOptions(stringResource(R.string.reader_line_spacing), ReaderSpacing.entries, style.lineSpacing, spacing) {
                         onStyleChange { style -> style.copy(lineSpacing = it) }
                     }
-                    StyleOptions("Paragraph spacing", ReaderSpacing.entries, style.paragraphSpacing, spacing) {
+                    StyleOptions(stringResource(R.string.reader_paragraph_spacing), ReaderSpacing.entries, style.paragraphSpacing, spacing) {
                         onStyleChange { style -> style.copy(paragraphSpacing = it) }
                     }
-                    StyleOptions("Margins", ReaderSpacing.entries, style.margins, listOf("Narrow", "Standard", "Wide")) {
+                    StyleOptions(stringResource(R.string.reader_margins), ReaderSpacing.entries, style.margins, listOf(stringResource(R.string.reader_margin_narrow), stringResource(R.string.reader_spacing_standard), stringResource(R.string.reader_margin_wide))) {
                         onStyleChange { style -> style.copy(margins = it) }
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Show images", modifier = Modifier.weight(1f))
-                        Switch(
-                            checked = style.showImages,
-                            onCheckedChange = { show -> onStyleChange { it.copy(showImages = show) } },
-                            modifier = Modifier.semantics { contentDescription = "Show images" },
-                        )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().toggleable(style.showImages, role = Role.Switch) { show ->
+                            onStyleChange { it.copy(showImages = show) }
+                        },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(stringResource(R.string.reader_show_images), modifier = Modifier.weight(1f))
+                        Switch(checked = style.showImages, onCheckedChange = null)
                     }
                 }
             }
@@ -130,9 +136,14 @@ private fun <T> StyleOptions(
     onSelect: (T) -> Unit,
 ) {
     Text(label, style = MaterialTheme.typography.labelLarge)
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(Modifier.horizontalScroll(rememberScrollState()).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         options.forEachIndexed { index, option ->
-            FilterChip(selected = option == selection, onClick = { onSelect(option) }, label = { Text(labels[index]) })
+            FilterChip(
+                selected = option == selection,
+                onClick = { onSelect(option) },
+                label = { Text(labels[index]) },
+                modifier = Modifier.semantics { role = Role.RadioButton },
+            )
         }
     }
 }

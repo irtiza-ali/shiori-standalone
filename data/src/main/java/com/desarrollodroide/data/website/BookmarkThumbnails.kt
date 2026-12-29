@@ -11,6 +11,7 @@ import java.io.File
 import java.io.IOException
 import java.net.URI
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 
 /** Stores images owned by bookmarks and recognizes their previous cache location. */
 class BookmarkThumbnails(private val filesDir: File, private val legacyCacheDir: File) {
@@ -62,6 +63,19 @@ class BookmarkThumbnails(private val filesDir: File, private val legacyCacheDir:
                 }
             }
         }
+
+    suspend fun removeOrphans(bookmarks: BookmarksDao) = withContext(Dispatchers.IO) {
+        val cutoff = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(1)
+        val candidates = filesDir.listFiles { file ->
+            file.name.startsWith("website-") && file.name.endsWith(".img") &&
+                file.isFile && file.lastModified() in 1 until cutoff
+        }.orEmpty()
+        if (candidates.isEmpty()) return@withContext
+        val owned = bookmarks.localImageUrls().mapNotNull(::ownedFile).toHashSet()
+        candidates.forEach { file ->
+            if (file.canonicalFile == file.absoluteFile && file !in owned) file.delete()
+        }
+    }
 
     suspend fun migrateLegacyImages(bookmarks: BookmarksDao) = withContext(Dispatchers.IO) {
         if (legacyCacheDir.list()?.any { it.startsWith("website-") } != true) return@withContext

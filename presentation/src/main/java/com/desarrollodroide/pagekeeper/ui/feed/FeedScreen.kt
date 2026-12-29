@@ -1,5 +1,7 @@
 package com.desarrollodroide.pagekeeper.ui.feed
 
+import androidx.compose.ui.res.stringResource
+import com.desarrollodroide.pagekeeper.R
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Delete
 import com.desarrollodroide.pagekeeper.ui.components.DialogTone
@@ -53,6 +55,7 @@ fun FeedScreen(
     feedViewModel: FeedViewModel,
     goToReadableContent: (Bookmark) -> Unit,
     isCategoriesVisible: MutableState<Boolean>,
+    onCannotScroll: () -> Unit = {},
 ) {
     val context = LocalContext.current
     LaunchedEffect(feedViewModel, context) {
@@ -110,16 +113,17 @@ fun FeedScreen(
         showOnlyHiddenTag = showOnlyHiddenTag,
         isFiltered = isFiltered,
         onClearFilters = feedViewModel::clearFilters,
+        onCannotScroll = onCannotScroll,
     )
     if (feedViewModel.showDeleteConfirmationDialog.value && feedViewModel.bookmarkToDelete.value != null) {
         ConfirmDialog(
             icon = Icons.Outlined.Delete,
             tone = DialogTone.Danger,
             destructive = true,
-            title = "Delete bookmark?",
-            content = "This bookmark will be deleted from your library.",
-            confirmButton = "Delete",
-            dismissButton = "Cancel",
+            title = stringResource(R.string.bookmark_delete_title),
+            content = stringResource(R.string.bookmark_delete_message),
+            confirmButton = stringResource(R.string.action_delete),
+            dismissButton = stringResource(R.string.action_cancel),
             onConfirm = {
                 feedViewModel.bookmarkToDelete.value?.let {
                     feedViewModel.deleteLocalBookmark(it)
@@ -187,6 +191,7 @@ internal fun FeedView(
     selectedIds: Set<Int> = emptySet(),
     isFiltered: Boolean = false,
     onClearFilters: () -> Unit = {},
+    onCannotScroll: () -> Unit = {},
 ) {
     // itemCount alone is not enough to decide the screen is empty. On a cold start the pager has
     // not emitted yet, so the count is 0 while the first load is still running, and the feed used
@@ -207,6 +212,7 @@ internal fun FeedView(
                     tagToHide = tagToHide,
                     showOnlyHiddenTag = showOnlyHiddenTag,
                     selectedIds = selectedIds,
+                    onCannotScroll = onCannotScroll,
                 )
             }
         }
@@ -215,6 +221,7 @@ internal fun FeedView(
             ContainedLoadingIndicator(modifier = Modifier.align(Alignment.Center))
         }
     } else {
+        LaunchedEffect(Unit) { onCannotScroll() }
         EmptyView(actions = actions, isFiltered = isFiltered, onClearFilters = onClearFilters)
     }
 }

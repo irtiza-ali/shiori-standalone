@@ -2,6 +2,7 @@ package com.desarrollodroide.pagekeeper
 
 import android.app.Application
 import android.util.Log
+import com.desarrollodroide.data.backup.removeStaleBackupFiles
 import com.desarrollodroide.data.helpers.CrashHandler
 import com.desarrollodroide.data.local.preferences.SettingsPreferenceDataSource
 import com.desarrollodroide.data.local.room.dao.BookmarksDao
@@ -30,9 +31,11 @@ class ShioriApplication : Application() {
         val bookmarks: BookmarksDao by inject()
         CoroutineScope(Dispatchers.IO).launch {
             try {
+                removeStaleBackupFiles(cacheDir)
+                thumbnails.removeOrphans(bookmarks)
                 thumbnails.migrateLegacyImages(bookmarks)
             } catch (e: Exception) {
-                Log.w("ShioriApplication", "Could not move older bookmark images", e)
+                Log.w("ShioriApplication", "Could not maintain local bookmark files", e)
             }
         }
 

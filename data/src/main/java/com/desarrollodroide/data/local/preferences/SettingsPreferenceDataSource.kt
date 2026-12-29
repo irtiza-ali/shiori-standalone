@@ -22,6 +22,7 @@ interface SettingsPreferenceDataSource {
     val hideTagFlow: Flow<Tag?>
     val selectedCategoriesFlow: Flow<List<String>>
 
+    suspend fun restoreLibrarySettings(settings: LibrarySettings?, hiddenTag: Tag?)
     suspend fun setTheme(mode: ThemeMode)
     suspend fun getAppearance(): Pair<ThemeMode, Boolean>
     suspend fun getThemeMode(): ThemeMode
@@ -39,3 +40,15 @@ interface SettingsPreferenceDataSource {
     suspend fun setLastCrashLog(crash: String)
     suspend fun clearLastCrashLog()
 }
+
+data class LibrarySettings(
+    val theme: ThemeMode? = null,
+    val dynamicColors: Boolean? = null,
+    val compactView: Boolean? = null,
+    val twoPane: Boolean? = null,
+    val autoAdd: Boolean? = null,
+    val autoDownloadArticles: Boolean? = null,
+    val readerFontSize: ReaderFontSize? = null,
+    val readerStyle: ReaderStyle? = null,
+    val highlightColor: HighlightColor? = null,
+)

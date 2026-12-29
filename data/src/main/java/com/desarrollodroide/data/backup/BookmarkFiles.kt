@@ -60,6 +60,7 @@ internal object BookmarkFiles {
     private const val VERSION = 1
     private const val FORMAT = "shiori-standalone"
     private const val MAX_DOCUMENT = 12 * 1024 * 1024
+    private const val MAX_BOOKMARK_JSON = 24 * 1024 * 1024
     private const val MAX_ARCHIVE = 48 * 1024 * 1024
     internal const val MAX_ARTICLE = 768 * 1024
     internal const val MAX_IMAGE = 512 * 1024
@@ -97,7 +98,7 @@ internal object BookmarkFiles {
                     temporary.delete()
                 }
             } else {
-                val bytes = source.readBounded(MAX_DOCUMENT, checkActive)
+                val bytes = source.readBounded(MAX_BOOKMARK_JSON, checkActive)
                 val utf16 = count >= 2 && (
                     signature[0] == 0xff.toByte() && signature[1] == 0xfe.toByte() ||
                         signature[0] == 0xfe.toByte() && signature[1] == 0xff.toByte()
@@ -106,7 +107,10 @@ internal object BookmarkFiles {
                     .trimStart('\uFEFF', ' ', '\r', '\n', '\t')
                 when {
                     text.startsWith("{") -> BookmarkFileFormat.JSON to readJson(text, prepareBookmark) { null }
-                    text.startsWith("<") -> BookmarkFileFormat.HTML to readHtml(bytes, checkActive)
+                    text.startsWith("<") -> {
+                        require(bytes.size <= MAX_DOCUMENT) { "The bookmark document exceeds the file size limit." }
+                        BookmarkFileFormat.HTML to readHtml(bytes, checkActive)
+                    }
                     else -> throw IllegalArgumentException("Choose a bookmark HTML file or a Shiori Standalone backup.")
                 }
             }
@@ -116,7 +120,7 @@ internal object BookmarkFiles {
         require(library.bookmarks.size <= MAX_BOOKMARKS) { "Too many bookmarks for one file." }
         when (format) {
             BookmarkFileFormat.HTML -> output.write(documentBytes(writeHtml(library)))
-            BookmarkFileFormat.JSON -> writeJson(BoundedOutput(output, MAX_DOCUMENT), library)
+            BookmarkFileFormat.JSON -> writeJson(BoundedOutput(output, MAX_BOOKMARK_JSON), library)
             BookmarkFileFormat.ZIP -> {
                 // Validate every entry before writing to the destination.
                 val temporary = File.createTempFile("shiori-zip-export-", ".tmp")
@@ -361,7 +365,7 @@ internal object BookmarkFiles {
             entry("manifest.json", MAX_DOCUMENT) {
                 it.write("""{"format":"$FORMAT","version":$VERSION}""".toByteArray())
             }
-            entry("bookmarks.json", MAX_DOCUMENT) { writeJson(it, library, zipped = true, assets = assets) }
+            entry("bookmarks.json", MAX_BOOKMARK_JSON) { writeJson(it, library, zipped = true, assets = assets) }
             entry("tags.json", MAX_DOCUMENT) { it.write(documentBytes(jsonStrings(library.tags).toString())) }
             entry("settings.json", MAX_DOCUMENT) { it.write(documentBytes((library.settings ?: JsonObject()).toString())) }
         }
@@ -414,7 +418,8 @@ internal object BookmarkFiles {
             checkActive()
             val name = entry.name
             val limit = when {
-                name in listOf("manifest.json", "bookmarks.json", "tags.json", "settings.json") -> MAX_DOCUMENT
+                name == "bookmarks.json" -> MAX_BOOKMARK_JSON
+                name in listOf("manifest.json", "tags.json", "settings.json") -> MAX_DOCUMENT
                 payloadName.matches(name) && name.startsWith("articles/") && name.endsWith(".html") -> MAX_ARTICLE
                 payloadName.matches(name) && name.startsWith("images/") && name.endsWith(".img") -> MAX_IMAGE
                 else -> throw IllegalArgumentException("The ZIP contains an unexpected file.")

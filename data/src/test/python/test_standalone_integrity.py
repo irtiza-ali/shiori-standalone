@@ -16,7 +16,7 @@ ROOM = DATA_MODULE / "src/main/java/com/desarrollodroide/data/local/room"
 DATABASE_SOURCE = (ROOM / "database/BookmarksDatabase.kt").read_text()
 V11_SOURCE = (ROOM / "database/Migration10To11.kt").read_text()
 BOOKMARKS_DAO = (ROOM / "dao/BookmarksDao.kt").read_text()
-LATEST_SCHEMA = DATA_MODULE / "schemas/com.desarrollodroide.data.local.room.database.BookmarksDatabase/14.json"
+LATEST_SCHEMA = DATA_MODULE / "schemas/com.desarrollodroide.data.local.room.database.BookmarksDatabase/15.json"
 
 # Schema of the existing version 7 fixture in StandaloneMigrationTest.
 VERSION_SEVEN = """
@@ -115,7 +115,7 @@ class StandaloneIntegrityTest(unittest.TestCase):
         predicate = re.search(r'private const val BOOKMARK_FILTER = """(.*?)"""', BOOKMARKS_DAO, re.S).group(1)
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "library.db"
-            create_fixture(path, 14)
+            create_fixture(path, 15)
             with closing(sqlite3.connect(path)) as db:
                 db.execute("INSERT INTO tags VALUES (3, 'Hidden', 0)")
                 db.execute("""
@@ -143,7 +143,7 @@ class StandaloneIntegrityTest(unittest.TestCase):
         continue_order = re.search(r'IN_PROGRESS \+ "( ORDER BY last_read_at DESC, id DESC)"', BOOKMARKS_DAO).group(1)
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "library.db"
-            create_fixture(path, 14)
+            create_fixture(path, 15)
             params = dict(searchText="", tagIds=0, filterByTags=False, onlyHiddenTag=False,
                           hiddenTagId=None, includeAnnotationCount=False)
             with closing(sqlite3.connect(path)) as db:
@@ -156,13 +156,46 @@ class StandaloneIntegrityTest(unittest.TestCase):
                 self.assertNotIn("TEMP B-TREE", continue_plan)
                 self.assertIn("index_bookmarks_has_content_last_read_at_id", continue_plan)
 
+    def test_article_size_backfill_uses_utf8_and_the_total_reads_a_covering_index(self):
+        dao = (DATA_MODULE / "src/main/java/com/desarrollodroide/data/local/room/dao/BookmarkHtmlDao.kt").read_text()
+        query = re.search(r'@Query\("([^"]+)"\)\s+fun observeArticleBytes', dao).group(1)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "library.db"
+            create_fixture(path, 14)
+            with closing(sqlite3.connect(path)) as db:
+                html = "<p>Café 🐈</p>"
+                db.execute("UPDATE bookmark_html SET readableContentHtml = ? WHERE id = 10", (html,))
+                db.commit()
+                migrate(db, 15)
+                self.assertEqual(db.execute(query).fetchone(), (len(html.encode("utf-8")),))
+                plan = db.execute("EXPLAIN QUERY PLAN " + query).fetchall()
+                self.assertIn("USING COVERING INDEX index_bookmark_html_html_bytes", plan[0][3])
+                db.execute("DELETE FROM bookmark_html WHERE id = 10")
+                self.assertEqual(db.execute(query).fetchone(), (0,))
+
+    def test_tag_counts_use_only_the_indexed_tag_links(self):
+        dao = (DATA_MODULE / "src/main/java/com/desarrollodroide/data/local/room/dao/TagDao.kt").read_text()
+        query = re.search(r'@Query\("""([^"]+)"""\)\s+fun observeTagsWithCounts', dao).group(1)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "library.db"
+            create_fixture(path, 15)
+            with closing(sqlite3.connect(path)) as db:
+                db.execute("PRAGMA foreign_keys = ON")
+                db.execute("INSERT INTO tags VALUES (3, 'empty', 0)")
+                self.assertEqual(db.execute(query).fetchall(), [(3, "empty", 0), (2, "Reading", 1)])
+                plan = " ".join(row[3] for row in db.execute("EXPLAIN QUERY PLAN " + query))
+                self.assertIn("COVERING INDEX index_bookmark_tag_cross_ref_tagId", plan)
+                self.assertNotIn("bookmarks", plan)
+                db.execute("DELETE FROM bookmarks WHERE id = 10")
+                self.assertEqual(db.execute(query).fetchall(), [(3, "empty", 0), (2, "Reading", 0)])
+
     def test_upgrades_preserve_bookmarks_articles_and_tags(self):
-        for version in (7, 8, 9, 10, 11, 12, 13):
+        for version in (7, 8, 9, 10, 11, 12, 13, 14):
             with self.subTest(version=version), tempfile.TemporaryDirectory() as folder:
                 path = Path(folder) / "library.db"
                 create_fixture(path, version)
                 with closing(sqlite3.connect(path)) as db:
-                    migrate(db, 14)
+                    migrate(db, 15)
                 with closing(sqlite3.connect(path)) as db:
                     self.assert_saved_library(db)
                     schema = json.loads(LATEST_SCHEMA.read_text())["database"]
@@ -182,7 +215,7 @@ class StandaloneIntegrityTest(unittest.TestCase):
     def test_deleting_a_bookmark_cascades_and_normalized_urls_are_indexed(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "library.db"
-            create_fixture(path, 14)
+            create_fixture(path, 15)
             with closing(sqlite3.connect(path)) as db:
                 db.execute("PRAGMA foreign_keys=ON")
                 self.assertEqual(db.execute("PRAGMA foreign_key_check").fetchall(), [])
@@ -199,7 +232,7 @@ class StandaloneIntegrityTest(unittest.TestCase):
     def test_interrupted_replacement_rolls_back_after_process_exit(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "library.db"
-            create_fixture(path, 14)
+            create_fixture(path, 15)
             program = f"""
 import os
 import sqlite3
@@ -218,7 +251,7 @@ os._exit(47)
     def test_committed_edit_survives_abrupt_exit(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "library.db"
-            create_fixture(path, 14)
+            create_fixture(path, 15)
             program = """
 import os
 import sqlite3
@@ -237,7 +270,7 @@ os._exit(48)
         mark_saved = re.search(r'@Query\("([^"]+)"\)\s*suspend fun markArticleSaved', BOOKMARKS_DAO).group(1)
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "library.db"
-            create_fixture(path, 14)
+            create_fixture(path, 15)
             with closing(sqlite3.connect(path)) as db:
                 db.execute("UPDATE bookmarks SET articleRequestKey = 'superseded' WHERE id = 10")
                 db.commit()

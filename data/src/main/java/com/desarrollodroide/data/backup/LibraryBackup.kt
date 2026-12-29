@@ -2,6 +2,9 @@ package com.desarrollodroide.data.backup
 
 import androidx.room.withTransaction
 import com.desarrollodroide.data.helpers.ThemeMode
+import com.desarrollodroide.data.local.preferences.LibrarySettings
+import com.desarrollodroide.data.local.preferences.ReaderStyle
+import com.desarrollodroide.model.HighlightColor
 import com.desarrollodroide.data.local.preferences.ReaderFontSize
 import com.desarrollodroide.data.local.preferences.SettingsPreferenceDataSource
 import com.desarrollodroide.data.local.room.database.BookmarksDatabase
@@ -281,32 +284,18 @@ class LibraryBackup(
         addProperty("autoAdd", preferences.autoAddBookmarkFlow.first())
         addProperty("autoDownloadArticles", preferences.autoDownloadArticlesFlow.first())
         addProperty("readerFontSize", preferences.readerFontSizeFlow.first().name)
+        addProperty("readerStyle", preferences.readerStyleFlow.first().encode())
+        addProperty("lastHighlightColor", preferences.lastHighlightColor.first().name)
         addProperty("hiddenTag", preferences.hideTagFlow.first()?.name)
     }
 
     private suspend fun restoreSettings(settings: BackupSettings?, tagIndex: Map<String, TagEntity>) {
-        preferences.setSelectedCategories(emptyList())
-        preferences.setHideTag(settings?.hiddenTag?.let { tagIndex[tagKey(it)]?.toDomainModel() })
-        settings?.theme?.let { preferences.setTheme(it) }
-        settings?.dynamicColors?.let { preferences.setUseDynamicColors(it) }
-        settings?.compactView?.let { preferences.setCompactView(it) }
-        settings?.twoPane?.let { preferences.setUseTwoPaneLayout(it) }
-        settings?.autoAdd?.let { preferences.setAutoAddBookmark(it) }
-        settings?.autoDownloadArticles?.let { preferences.setAutoDownloadArticles(it) }
-        settings?.readerFontSize?.let { preferences.setReaderFontSize(it) }
+        val hiddenTag = settings?.hiddenTag?.let { tagIndex[tagKey(it)]?.toDomainModel() }
+        preferences.restoreLibrarySettings(settings?.preferences, hiddenTag)
     }
 }
 
-private data class BackupSettings(
-    val theme: ThemeMode?,
-    val dynamicColors: Boolean?,
-    val compactView: Boolean?,
-    val twoPane: Boolean?,
-    val autoAdd: Boolean?,
-    val autoDownloadArticles: Boolean?,
-    val readerFontSize: ReaderFontSize?,
-    val hiddenTag: String?,
-) {
+private data class BackupSettings(val preferences: LibrarySettings, val hiddenTag: String?) {
     companion object {
         fun parse(source: JsonObject): BackupSettings {
             fun boolean(key: String) = source.get(key)?.let {
@@ -314,10 +303,19 @@ private data class BackupSettings(
                 it.asBoolean
             }
             return BackupSettings(
-                source.string("theme").takeIf(String::isNotEmpty)?.let(ThemeMode::valueOf),
-                boolean("dynamicColors"), boolean("compactView"), boolean("twoPane"), boolean("autoAdd"),
-                boolean("autoDownloadArticles"),
-                ReaderFontSize.fromStoredName(source.string("readerFontSize")),
+                LibrarySettings(
+                    theme = source.string("theme").takeIf(String::isNotEmpty)?.let(ThemeMode::valueOf),
+                    dynamicColors = boolean("dynamicColors"),
+                    compactView = boolean("compactView"),
+                    twoPane = boolean("twoPane"),
+                    autoAdd = boolean("autoAdd"),
+                    autoDownloadArticles = boolean("autoDownloadArticles"),
+                    readerFontSize = ReaderFontSize.fromStoredName(source.string("readerFontSize")),
+                    readerStyle = source.string("readerStyle").takeIf(String::isNotEmpty)?.let(ReaderStyle::decode),
+                    highlightColor = source.string("lastHighlightColor").let { name ->
+                        HighlightColor.entries.firstOrNull { it.name == name }
+                    },
+                ),
                 source.string("hiddenTag").takeIf(String::isNotBlank),
             )
         }
@@ -329,4 +327,16 @@ private fun BookmarkAnnotationEntity.identity() = copy(id = 0, createdAt = "", u
 
 internal fun validTimestamp(value: String) = value.takeIf {
     runCatching { LocalDateTime.parse(it, SERVER_TIMESTAMP) }.isSuccess
+}
+
+
+// Fresh files can belong to a backup operation in the current process.
+fun removeStaleBackupFiles(cacheDir: File) {
+    val cutoff = System.currentTimeMillis() - java.util.concurrent.TimeUnit.DAYS.toMillis(1)
+    cacheDir.listFiles { file ->
+        val name = file.name
+        ((name.startsWith("shiori-export-") && name.endsWith(".tmp")) ||
+            (name.startsWith("shiori-import-") && name.endsWith(".zip"))) &&
+            file.isFile && file.lastModified() in 1 until cutoff
+    }?.forEach { it.delete() }
 }

@@ -14,6 +14,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.SocketPolicy
 import org.junit.jupiter.api.Test
+import java.net.InetAddress
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -24,6 +25,18 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class WebsiteMetadataTest {
+    @Test
+    fun `website downloads reject special-use networks`() {
+        val specialUse = listOf(
+            "192.0.0.7", "192.0.2.1", "198.51.100.1", "203.0.113.1",
+            "100.72.0.1", "198.19.0.1", "2001::1", "2002::1", "2001:db8::1", "3fff::1",
+        )
+        specialUse.forEach { assertFalse(isPublicAddress(InetAddress.getByName(it)), it) }
+        listOf("8.8.8.8", "2606:4700::1111").forEach {
+            assertTrue(isPublicAddress(InetAddress.getByName(it)), it)
+        }
+    }
+
     @Test
     fun `social metadata accepts alternate markup and prefers usable large icons`() {
         val page = org.jsoup.Jsoup.parse(

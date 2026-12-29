@@ -137,12 +137,19 @@ class OfflineArticles(private val database: BookmarksDatabase, private val work:
             !it.state.isFinished && metadataTag(key) in it.tags
         }
 
+    private val maintenanceRequests = Mutex()
+
     suspend fun queueLibraryMaintenance(refresh: Boolean) {
         val request = OneTimeWorkRequestBuilder<LibraryMaintenanceWorker>()
             .setInputData(workDataOf(REFRESH_LIBRARY to refresh))
             .addTag(LIBRARY_MAINTENANCE_TAG)
             .build()
-        work.enqueueUniqueWork("$LIBRARY_MAINTENANCE_TAG-$refresh", ExistingWorkPolicy.KEEP, request).await()
+        maintenanceRequests.withLock {
+            // Retire sweep names used by builds that queued each mode separately.
+            work.cancelUniqueWork("$LIBRARY_MAINTENANCE_TAG-false").await()
+            work.cancelUniqueWork("$LIBRARY_MAINTENANCE_TAG-true").await()
+            work.enqueueUniqueWork(LIBRARY_MAINTENANCE_TAG, ExistingWorkPolicy.REPLACE, request).await()
+        }
     }
 
     fun cancelRequest(key: String) {

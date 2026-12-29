@@ -1,6 +1,7 @@
 package com.desarrollodroide.data.local.preferences
 
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -96,14 +97,34 @@ class SettingsPreferencesDataSourceImpl(
     }
 
     override suspend fun setHideTag(tag: Tag?) {
-        dataStore.edit {
-            if (tag == null) {
-                it.remove(PreferenceKeys.hiddenTagId)
-                it.remove(PreferenceKeys.hiddenTagName)
-            } else {
-                it[PreferenceKeys.hiddenTagId] = tag.id
-                it[PreferenceKeys.hiddenTagName] = tag.name
+        dataStore.edit { it.writeHiddenTag(tag) }
+    }
+
+    override suspend fun restoreLibrarySettings(settings: LibrarySettings?, hiddenTag: Tag?) {
+        dataStore.edit { values ->
+            values.remove(PreferenceKeys.selectedCategories)
+            values.writeHiddenTag(hiddenTag)
+            settings?.let {
+                it.theme?.let { theme -> values[PreferenceKeys.theme] = theme.name }
+                it.dynamicColors?.let { enabled -> values[PreferenceKeys.dynamicColors] = enabled }
+                it.compactView?.let { enabled -> values[PreferenceKeys.compactView] = enabled }
+                it.twoPane?.let { enabled -> values[PreferenceKeys.useTwoPaneLayout] = enabled }
+                it.autoAdd?.let { enabled -> values[PreferenceKeys.autoAddBookmark] = enabled }
+                it.autoDownloadArticles?.let { enabled -> values[PreferenceKeys.autoDownload] = enabled }
+                it.readerFontSize?.let { size -> values[PreferenceKeys.font] = size.name }
+                it.readerStyle?.let { style -> values[PreferenceKeys.readerStyle] = style.encode() }
+                it.highlightColor?.let { color -> values[PreferenceKeys.highlightColor] = color.name }
             }
+        }
+    }
+
+    private fun MutablePreferences.writeHiddenTag(tag: Tag?) {
+        if (tag == null) {
+            remove(PreferenceKeys.hiddenTagId)
+            remove(PreferenceKeys.hiddenTagName)
+        } else {
+            this[PreferenceKeys.hiddenTagId] = tag.id
+            this[PreferenceKeys.hiddenTagName] = tag.name
         }
     }
 

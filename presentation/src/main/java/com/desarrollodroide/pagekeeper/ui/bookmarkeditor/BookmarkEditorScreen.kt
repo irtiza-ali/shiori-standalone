@@ -47,7 +47,7 @@ fun BookmarkEditorScreen(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var saving by remember { mutableStateOf(false) }
-    BackHandler {
+    BackHandler(enabled = bookmarkEditorType == BookmarkEditorType.EDIT) {
         onBack()
     }
 

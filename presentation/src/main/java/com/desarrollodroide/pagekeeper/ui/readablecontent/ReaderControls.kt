@@ -1,5 +1,8 @@
 package com.desarrollodroide.pagekeeper.ui.readablecontent
 
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import com.desarrollodroide.pagekeeper.R
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -48,6 +51,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -90,6 +94,12 @@ internal fun ReaderControls(
         showSearch = false
         search.updateQuery("")
     }
+    LaunchedEffect(visible) {
+        if (!visible) {
+            showFonts = false
+            closeSearch()
+        }
+    }
     BackHandler(enabled = visible && (showFonts || showSearch)) {
         if (showFonts) showFonts = false else closeSearch()
     }
@@ -120,7 +130,7 @@ internal fun ReaderControls(
                 if (time != null) {
                     Surface(shape = CircleShape, tonalElevation = 6.dp) {
                         Text(
-                            "${NumberFormat.getIntegerInstance().format(bookmark.wordCount)} words · $time",
+                            pluralStringResource(R.plurals.reader_word_count_time, bookmark.wordCount, NumberFormat.getIntegerInstance().format(bookmark.wordCount), time),
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                             style = MaterialTheme.typography.labelMedium,
                             maxLines = 1,
@@ -134,7 +144,7 @@ internal fun ReaderControls(
                 colors = FloatingToolbarDefaults.vibrantFloatingToolbarColors(),
             ) {
                 Row(Modifier.horizontalScroll(rememberScrollState())) {
-                    ReaderAction(Icons.AutoMirrored.Filled.ArrowBack, "Back", onBack)
+                    ReaderAction(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back), onBack)
                     if (onAnnotations != null) {
                         IconButton(
                             onClick = {
@@ -148,23 +158,23 @@ internal fun ReaderControls(
                             BadgedBox(badge = {
                                 if (annotationCount > 0) Badge { Text(annotationCount.toString()) }
                             }) {
-                                Icon(Icons.Outlined.EditNote, "Notes & Highlights")
+                                Icon(Icons.Outlined.EditNote, stringResource(R.string.reader_annotations))
                             }
                         }
                     }
-                    ReaderAction(Icons.Outlined.Sell, "Manage tags", onTags)
-                    ReaderAction(Icons.Filled.Search, "Search in article") {
+                    ReaderAction(Icons.Outlined.Sell, stringResource(R.string.reader_manage_tags), onTags)
+                    ReaderAction(Icons.Filled.Search, stringResource(R.string.reader_search_action)) {
                         if (showSearch) closeSearch() else {
                             showFonts = false
                             showSearch = true
                         }
                     }
-                    ReaderAction(Icons.Filled.FormatSize, "Reader font size") {
+                    ReaderAction(Icons.Filled.FormatSize, stringResource(R.string.reader_style)) {
                         closeSearch()
                         showFonts = !showFonts
                     }
-                    ReaderAction(Icons.Outlined.Share, "Share link", onShare)
-                    ReaderAction(Icons.AutoMirrored.Filled.OpenInNew, "Open original in browser", onOpenOriginal)
+                    ReaderAction(Icons.Outlined.Share, stringResource(R.string.reader_share_link), onShare)
+                    ReaderAction(Icons.AutoMirrored.Filled.OpenInNew, stringResource(R.string.reader_open_original_browser), onOpenOriginal)
                 }
             }
         }
@@ -189,25 +199,25 @@ private fun ReaderSearchBar(search: ReaderSearch, onClose: () -> Unit) {
             OutlinedTextField(
                 value = search.query,
                 onValueChange = search::updateQuery,
-                label = { Text("Find in article") },
+                label = { Text(stringResource(R.string.reader_find)) },
                 modifier = Modifier.weight(1f),
                 singleLine = true,
                 shape = CircleShape,
             )
             if (search.query.isNotBlank()) {
                 Text(
-                    if (search.matchCount > 0) "${search.activeMatch} / ${search.matchCount}" else "0 matches",
+                    if (search.matchCount > 0) stringResource(R.string.reader_match_position, search.activeMatch, search.matchCount) else stringResource(R.string.reader_no_matches),
                     modifier = Modifier.padding(start = 4.dp),
                     style = MaterialTheme.typography.labelSmall,
                 )
             }
             IconButton(onClick = { search.move?.invoke(false) }, enabled = search.matchCount > 0) {
-                Icon(Icons.Filled.ExpandLess, "Previous match")
+                Icon(Icons.Filled.ExpandLess, stringResource(R.string.reader_previous_match))
             }
             IconButton(onClick = { search.move?.invoke(true) }, enabled = search.matchCount > 0) {
-                Icon(Icons.Filled.ExpandMore, "Next match")
+                Icon(Icons.Filled.ExpandMore, stringResource(R.string.reader_next_match))
             }
-            IconButton(onClick = onClose) { Icon(Icons.Filled.Close, "Close search") }
+            IconButton(onClick = onClose) { Icon(Icons.Filled.Close, stringResource(R.string.reader_close_search)) }
         }
     }
 }
@@ -226,7 +236,7 @@ internal fun ReaderTagsDialog(
     val assigned = current.mapTo(mutableSetOf()) { it.id }
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text("Manage tags") },
+        title = { Text(stringResource(R.string.reader_manage_tags)) },
         text = {
             Column(
                 modifier = Modifier.heightIn(max = 340.dp).verticalScroll(rememberScrollState()),
@@ -239,7 +249,7 @@ internal fun ReaderTagsDialog(
                                 selected = false,
                                 onClick = { onRemove(tag.id) },
                                 label = { Text(tag.name) },
-                                trailingIcon = { Icon(Icons.Filled.Close, "Remove ${tag.name}", Modifier.size(16.dp)) },
+                                trailingIcon = { Icon(Icons.Filled.Close, stringResource(R.string.tag_remove_named, tag.name), Modifier.size(16.dp)) },
                             )
                         }
                     }
@@ -248,7 +258,7 @@ internal fun ReaderTagsDialog(
                     OutlinedTextField(
                         value = name,
                         onValueChange = { name = it },
-                        label = { Text("New tag") },
+                        label = { Text(stringResource(R.string.tag_new)) },
                         modifier = Modifier.weight(1f),
                         singleLine = true,
                     )
@@ -258,20 +268,20 @@ internal fun ReaderTagsDialog(
                             onAdd(name)
                             name = ""
                         },
-                    ) { Text("Add") }
+                    ) { Text(stringResource(R.string.action_add)) }
                 }
                 val unassigned = libraryTags.filterNot { it.id in assigned }
                 if (unassigned.isNotEmpty()) {
-                    Text("Library tags", style = MaterialTheme.typography.labelMedium)
+                    Text(stringResource(R.string.reader_library_tags), style = MaterialTheme.typography.labelMedium)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         unassigned.forEach { tag ->
                             FilterChip(selected = false, onClick = { onAdd(tag.name) }, label = { Text(tag.name) })
                         }
                     }
                 }
-                if (hasError) Text("Could not update tags", color = MaterialTheme.colorScheme.error)
+                if (hasError) Text(stringResource(R.string.reader_tags_failed), color = MaterialTheme.colorScheme.error)
             }
         },
-        confirmButton = { TextButton(onClick = onClose) { Text("Done") } },
+        confirmButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.action_done)) } },
     )
 }

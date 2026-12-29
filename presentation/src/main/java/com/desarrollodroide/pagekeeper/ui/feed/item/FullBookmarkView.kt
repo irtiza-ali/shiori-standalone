@@ -1,5 +1,6 @@
 package com.desarrollodroide.pagekeeper.ui.feed.item
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -168,7 +169,7 @@ fun FullBookmarkView(
 private fun ArchivedBadge(label: String, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
     val target = if (onClick == null) modifier else modifier
         .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-        .clickable(role = Role.Button, onClick = onClick)
+        .clickable(role = Role.Button, onClickLabel = stringResource(R.string.offline_manage), onClick = onClick)
     Box(modifier = target, contentAlignment = Alignment.Center) {
         Surface(
             shape = CircleShape,

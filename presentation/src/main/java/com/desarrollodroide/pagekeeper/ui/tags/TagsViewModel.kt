@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.desarrollodroide.common.result.Result
 import com.desarrollodroide.model.Tag
+import com.desarrollodroide.data.repository.DuplicateTagNameException
+import com.desarrollodroide.pagekeeper.R
 import com.desarrollodroide.data.repository.LocalBookmarkLibrary
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -19,7 +21,7 @@ class TagsViewModel(
         .stateIn<List<Tag>?>(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** One-shot message for failures that should not blank the list, e.g. a rejected rename. */
-    private val _actionError = MutableStateFlow<String?>(null)
+    private val _actionError = MutableStateFlow<Int?>(null)
     val actionError = _actionError.asStateFlow()
 
     fun createTag(name: String) {
@@ -27,7 +29,7 @@ class TagsViewModel(
         viewModelScope.launch {
             localLibrary.createTag(
                 name = name,
-            ).collect { it.reportIfFailed("Could not create tag") }
+            ).collect { it.reportIfFailed(R.string.tag_create_failed) }
         }
     }
 
@@ -37,7 +39,7 @@ class TagsViewModel(
             localLibrary.renameTag(
                 tagId = tag.id,
                 name = newName,
-            ).collect { it.reportIfFailed("Could not rename tag") }
+            ).collect { it.reportIfFailed(R.string.tag_rename_failed) }
         }
     }
 
@@ -45,7 +47,7 @@ class TagsViewModel(
         viewModelScope.launch {
             localLibrary.deleteTag(
                 tagId = tag.id,
-            ).collect { it.reportIfFailed("Could not delete tag") }
+            ).collect { it.reportIfFailed(R.string.tag_delete_failed) }
         }
     }
 
@@ -53,10 +55,10 @@ class TagsViewModel(
         _actionError.value = null
     }
 
-    private fun <T> Result<T>.reportIfFailed(what: String) {
+    private fun <T> Result<T>.reportIfFailed(fallback: Int) {
         if (this is Result.Error) {
-            Log.v(TAG, "$what: ${error?.message}")
-            _actionError.value = error?.message ?: what
+            Log.w(TAG, "Tag operation failed", error?.throwable)
+            _actionError.value = if (error?.throwable is DuplicateTagNameException) R.string.tag_name_duplicate else fallback
         }
     }
 

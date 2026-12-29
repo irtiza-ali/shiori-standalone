@@ -101,16 +101,24 @@ class ReaderControlsTest {
         rule.waitUntil(10_000) { rule.onAllNodesWithText("1 / 2").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithContentDescription("Next match").performClick()
         rule.onNodeWithText("2 / 2").assertIsDisplayed()
-        rule.onNodeWithContentDescription("Close search").performClick()
+        article.performTouchInput { click(Offset(centerX, height * 0.25f)) }
+        tools.assertDoesNotExist()
+        article.performTouchInput { click(Offset(centerX, height * 0.25f)) }
+        tools.assertIsDisplayed()
+        rule.onNodeWithText("Find in article").assertDoesNotExist()
 
-        rule.onNodeWithContentDescription("Reader font size").performClick()
+        rule.onNodeWithContentDescription("Reader style").performClick()
         rule.onNodeWithText("Reader style").assertIsDisplayed()
         rule.onNodeWithText("Font").assertDoesNotExist()
         article.assertIsDisplayed()
         rule.onNodeWithText("Sepia").performClick()
         rule.onNodeWithContentDescription("Larger text").performClick()
         rule.onNodeWithText("115%").assertIsDisplayed()
-        rule.onNodeWithContentDescription("Close reader style").performClick()
+        article.performTouchInput { click(Offset(centerX, height * 0.12f)) }
+        tools.assertDoesNotExist()
+        article.performTouchInput { click(Offset(centerX, height * 0.12f)) }
+        tools.assertIsDisplayed()
+        rule.onNodeWithText("Reader style").assertDoesNotExist()
 
         tools.performClick()
         rule.onNodeWithText("Science").performClick()

@@ -38,7 +38,6 @@ class MainActivity : ComponentActivity() {
                 ){
                     HomeNavGraph(
                         feedViewModel = koinViewModel(),
-                        onFinish = ::finish,
                         openUrlInBrowser = { openUrlInBrowser(it) },
                     )
                 }

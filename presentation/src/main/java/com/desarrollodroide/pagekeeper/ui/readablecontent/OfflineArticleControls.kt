@@ -30,6 +30,9 @@ import com.desarrollodroide.data.website.OfflineArticles
 import com.desarrollodroide.data.website.OfflineArticleState
 import com.desarrollodroide.model.Bookmark
 import com.desarrollodroide.pagekeeper.extensions.openUrlInBrowser
+import android.util.Log
+import android.widget.Toast
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 
@@ -44,6 +47,19 @@ internal fun OfflineArticleDialog(
     val article by remember(articles, bookmark.id) { articles.observe(bookmark.id) }
         .collectAsStateWithLifecycle(initialValue = null)
 
+    fun runOfflineAction(message: Int, action: suspend () -> Unit) {
+        scope.launch {
+            try {
+                action()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("OfflineArticleDialog", "Offline copy operation failed", e)
+                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     ShioriAlertDialog(
         onDismissRequest = onDismiss,
         title = stringResource(R.string.offline_article),
@@ -51,8 +67,8 @@ internal fun OfflineArticleDialog(
             article?.let {
                 OfflineArticleControls(
                     article = it,
-                    onDownload = { scope.launch { articles.download(bookmark.id) } },
-                    onRemove = { scope.launch { articles.remove(bookmark.id) } },
+                    onDownload = { runOfflineAction(R.string.offline_queue_failed) { articles.download(bookmark.id) } },
+                    onRemove = { runOfflineAction(R.string.offline_remove_failed) { articles.remove(bookmark.id) } },
                     modifier = Modifier,
                 )
             }

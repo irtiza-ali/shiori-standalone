@@ -268,7 +268,7 @@ private fun publicWebsiteClient() = OkHttpClient.Builder()
     .addInterceptor { chain ->
         val request = chain.request()
         if (!isWebsiteUrl(request.url)) throw UnsupportedWebsiteAddress()
-        chain.proceed(request)
+        chain.proceed(request.newBuilder().header("User-Agent", WEBSITE_USER_AGENT).build())
     }
     .followSslRedirects(false)
     .dns(object : Dns {
@@ -284,7 +284,7 @@ private fun publicWebsiteClient() = OkHttpClient.Builder()
         }
         val response = chain.proceed(chain.request())
         val redirect = if (response.isRedirect) response.header("Location") else null
-        if (redirect != null && chain.request().url.resolve(redirect)?.let(::isWebsiteUrl) == false) {
+        if (redirect != null && chain.request().url.resolve(redirect)?.let(::isWebsiteUrl) != true) {
             response.close()
             throw UnsupportedWebsiteAddress()
         }
@@ -294,15 +294,29 @@ private fun publicWebsiteClient() = OkHttpClient.Builder()
     .callTimeout(15, TimeUnit.SECONDS)
     .build()
 
-private fun isPublicAddress(address: InetAddress): Boolean {
+internal fun isPublicAddress(address: InetAddress): Boolean {
     if (address.isAnyLocalAddress || address.isLoopbackAddress || address.isLinkLocalAddress ||
         address.isSiteLocalAddress || address.isMulticastAddress) return false
-    val first = address.address[0].toInt() and 0xff
-    val second = address.address[1].toInt() and 0xff
-    return if (address is Inet6Address) first and 0xe0 == 0x20
-    else first != 0 && first < 224 && !(first == 100 && second in 64..127) &&
-        !(first == 198 && second in 18..19)
+    val bytes = address.address
+    val first = bytes[0].toInt() and 0xff
+    val second = bytes[1].toInt() and 0xff
+    val third = bytes[2].toInt() and 0xff
+    val fourth = bytes[3].toInt() and 0xff
+    return if (address is Inet6Address) {
+        first and 0xe0 == 0x20 &&
+            !(first == 0x20 && second == 0x02) && // 6to4
+            !(first == 0x20 && second == 0x01 && third < 0x02) && // IETF protocol assignments
+            !(first == 0x20 && second == 0x01 && third == 0x0d && fourth == 0xb8) &&
+            !(first == 0x3f && second == 0xff && third < 0x10) // Documentation
+    } else {
+        first != 0 && first < 224 && !(first == 100 && second in 64..127) &&
+            !(first == 192 && ((second == 0 && (third == 0 || third == 2)) || (second == 88 && third == 99))) &&
+            !(first == 198 && (second in 18..19 || (second == 51 && third == 100))) &&
+            !(first == 203 && second == 0 && third == 113)
+    }
 }
+
+private const val WEBSITE_USER_AGENT = "Mozilla/5.0 (Android) ShioriStandalone/1.0"
 
 private val sharedWebsiteClient by lazy { publicWebsiteClient() }
 

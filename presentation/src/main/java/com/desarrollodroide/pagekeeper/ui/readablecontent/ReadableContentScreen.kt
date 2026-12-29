@@ -1,8 +1,10 @@
 package com.desarrollodroide.pagekeeper.ui.readablecontent
 
+import androidx.compose.ui.res.stringResource
 import com.desarrollodroide.pagekeeper.ui.components.CompactScreenHeader
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.foundation.layout.size
+import com.desarrollodroide.pagekeeper.R
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.os.Build
@@ -80,8 +82,6 @@ fun ReadableContentScreen(
     bookmarkId: Int,
     openUrlInBrowser: (String) -> Unit,
  ) {
-    BackHandler { onBack() }
-
     LaunchedEffect(bookmarkId) {
         readableContentViewModel.load(bookmarkId)
     }
@@ -90,7 +90,7 @@ fun ReadableContentScreen(
     val downloadError by readableContentViewModel.downloadError.collectAsStateWithLifecycle()
     LaunchedEffect(downloadError) {
         if (downloadError) {
-            Toast.makeText(context, "Could not queue article download", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, R.string.offline_queue_failed, Toast.LENGTH_SHORT).show()
             readableContentViewModel.clearDownloadError()
         }
     }
@@ -100,21 +100,25 @@ fun ReadableContentScreen(
     val bookmarkLoaded by readableContentViewModel.bookmarkLoaded.collectAsStateWithLifecycle()
     val current = bookmark?.takeIf { it.id == bookmarkId }
     val savedHtml = offlineArticle?.html
-    if (savedHtml != null && current != null) {
-        val isRtl = current.title.isRTLText() || current.excerpt.isRTLText()
-        StandaloneArticle(savedHtml, current, isRtl, readableContentViewModel, onBack, openUrlInBrowser)
-        return
-    }
+    val preferences = koinInject<SettingsPreferenceDataSource>()
+    val fontSize by preferences.readerFontSizeFlow.collectAsStateWithLifecycle<ReaderFontSize?>(initialValue = null)
+    val loadedFontSize = fontSize
 
     if (bookmarkLoaded && current == null) {
-        CompactScreenHeader(title = "Bookmark unavailable", onBack = onBack)
+        CompactScreenHeader(title = stringResource(R.string.bookmark_unavailable), onBack = onBack)
         return
     }
 
-    if (current == null || offlineArticle == null) {
+    if (current == null || offlineArticle == null || (savedHtml != null && loadedFontSize == null)) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(Modifier.size(24.dp))
         }
+        return
+    }
+
+    if (savedHtml != null && loadedFontSize != null) {
+        val isRtl = current.title.isRTLText() || current.excerpt.isRTLText()
+        StandaloneArticle(savedHtml, current, isRtl, loadedFontSize, preferences, readableContentViewModel, onBack, openUrlInBrowser)
         return
     }
 
@@ -127,19 +131,17 @@ fun ReadableContentScreen(
         )
     }
     val offlineControls: @Composable () -> Unit = {
-        offlineArticle?.let { article ->
-            OfflineArticleControls(
-                article = article,
-                onDownload = { readableContentViewModel.downloadArticle(bookmarkId) },
-            )
-        }
+        OfflineArticleControls(
+            article = offlineArticle,
+            onDownload = { readableContentViewModel.downloadArticle(bookmarkId) },
+        )
     }
 
     Scaffold(
         topBar = {
-            CompactScreenHeader(title = "Offline article", onBack = onBack) {
+            CompactScreenHeader(title = stringResource(R.string.offline_article), onBack = onBack) {
                 IconButton(onClick = { context.shareText(bookmarkUrl) }) {
-                    Icon(Icons.Outlined.Share, contentDescription = "Share")
+                    Icon(Icons.Outlined.Share, contentDescription = stringResource(R.string.action_share))
                 }
             }
         },
@@ -167,15 +169,15 @@ private fun StandaloneArticle(
     html: String,
     bookmark: Bookmark,
     isRtl: Boolean,
+    loadedFontSize: ReaderFontSize,
+    preferences: SettingsPreferenceDataSource,
     viewModel: ReadableContentViewModel,
     onBack: () -> Unit,
     openOriginal: (String) -> Unit,
 ) {
-    val preferences = koinInject<SettingsPreferenceDataSource>()
-    val fontSize by preferences.readerFontSizeFlow.collectAsStateWithLifecycle<ReaderFontSize?>(initialValue = null)
-    val loadedFontSize = fontSize ?: return
     val style by preferences.readerStyleFlow.collectAsStateWithLifecycle(ReaderStyle())
     val articleColors = style.background.readerColors(MaterialTheme.colorScheme)
+    val progressLabel = stringResource(R.string.reader_progress)
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val bookmarkId = bookmark.id
@@ -207,7 +209,7 @@ private fun StandaloneArticle(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                Toast.makeText(context, "Could not save annotation", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, R.string.reader_save_annotation_failed, Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -237,12 +239,8 @@ private fun StandaloneArticle(
         preferences.setLastHighlightColor(color)
     }
 
-    BackHandler {
-        when {
-            editingNote != null -> closeNote()
-            activeHighlight != null -> highlightId = null
-            else -> leaveArticle()
-        }
+    BackHandler(enabled = editingNote != null || activeHighlight != null) {
+        if (editingNote != null) closeNote() else highlightId = null
     }
 
     DisposableEffect(bookmarkId, url) {
@@ -270,7 +268,7 @@ private fun StandaloneArticle(
                 LinearProgressIndicator(
                     progress = { progress },
                     modifier = Modifier.fillMaxWidth().height(2.dp)
-                        .semantics { contentDescription = "Reading progress" },
+                        .semantics { contentDescription = progressLabel },
                     drawStopIndicator = {},
                     gapSize = 0.dp,
                 )
@@ -420,7 +418,7 @@ private fun StandaloneArticle(
                     controlsVisible = false
                     highlightId = id
                 } else {
-                    Toast.makeText(context, "This passage is no longer in the saved article", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, R.string.reader_passage_unavailable, Toast.LENGTH_SHORT).show()
                 }
             },
             onEdit = { id ->

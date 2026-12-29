@@ -1,5 +1,8 @@
 package com.desarrollodroide.pagekeeper.ui.feed
 
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import com.desarrollodroide.pagekeeper.R
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
@@ -52,6 +55,9 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -100,6 +106,7 @@ fun FeedRoute(
     val topBarScrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val isCategoriesVisible = rememberSaveable { mutableStateOf(false) }
     val searchQuery by feedViewModel.searchQuery.collectAsState()
+    val hiddenTag by feedViewModel.tagToHide.collectAsState()
     val selectedTags by feedViewModel.selectedTags.collectAsState()
     val showOnlyHiddenTag by feedViewModel.showOnlyHiddenTag.collectAsState()
     val continueReading by feedViewModel.continueReading.collectAsStateWithLifecycle()
@@ -143,10 +150,10 @@ fun FeedRoute(
             icon = Icons.Outlined.Delete,
             tone = DialogTone.Danger,
             destructive = true,
-            title = "Delete ${selectedBookmarks.size} bookmarks?",
-            content = "These bookmarks will be deleted from your library.",
-            confirmButton = "Delete",
-            dismissButton = "Cancel",
+            title = pluralStringResource(R.plurals.bookmarks_delete_title, selectedBookmarks.size, selectedBookmarks.size),
+            content = stringResource(R.string.bookmarks_delete_message),
+            confirmButton = stringResource(R.string.action_delete),
+            dismissButton = stringResource(R.string.action_cancel),
             onConfirm = {
                 feedViewModel.deleteSelected()
                 showDeleteSelectedDialog.value = false
@@ -164,6 +171,15 @@ fun FeedRoute(
     )
     // Picking replaces the bar with the selection's own, which does not move. Coming back from it,
     // the library's bar shows again even if the list had pushed it away before.
+    fun revealLibraryBars() {
+        toolbarBehavior.state.offset = 0f
+        topBarScrollBehavior.state.heightOffset = 0f
+        topBarScrollBehavior.state.contentOffset = 0f
+    }
+    val tagIds = remember(selectedTags) { selectedTags.map { it.id } }
+    LaunchedEffect(searchQuery, tagIds, showOnlyHiddenTag, hiddenTag?.id, continueReading) {
+        revealLibraryBars()
+    }
     val picking = selectedBookmarks.isNotEmpty()
     LaunchedEffect(picking) {
         if (!picking) toolbarBehavior.state.offset = 0f
@@ -258,6 +274,7 @@ fun FeedRoute(
                 feedViewModel = feedViewModel,
                 isCategoriesVisible = isCategoriesVisible,
                 goToReadableContent = { onOpenReadableContent(it.id) },
+                onCannotScroll = ::revealLibraryBars,
             )
           }
         }
@@ -295,7 +312,7 @@ fun FeedRoute(
                 // takes the top from this same value, and at zero it drew "Edit"
                 // across the clock.
                 windowInsets = WindowInsets.systemBars,
-                pageTitle = "Edit bookmark",
+                pageTitle = stringResource(R.string.bookmark_edit_title),
                 bookmarkEditorType = BookmarkEditorType.EDIT,
                 bookmark = editingBookmark,
                 // Saving closes it too, and does not sync. The edit is written to Room and
@@ -327,12 +344,11 @@ private fun AddTagsToSelectionDialog(
     ShioriAlertDialog(
         onDismissRequest = onDismiss,
         icon = Icons.Outlined.Sell,
-        title = "Add tags",
+        title = stringResource(R.string.tags_add),
         text = {
             Column {
                 Text(
-                    text = "Tags are added to the $selectedCount selected bookmarks. " +
-                        "Separate them with commas.",
+                    text = pluralStringResource(R.plurals.tags_add_selection, selectedCount, selectedCount),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -340,16 +356,18 @@ private fun AddTagsToSelectionDialog(
                 OutlinedTextField(
                     value = text,
                     onValueChange = { text = it },
-                    label = { Text("Tags") },
+                    label = { Text(stringResource(R.string.tags_title)) },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { if (names.isNotEmpty()) onConfirm(names) }),
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
         },
         confirmButton = {
-            DialogConfirmButton(text = "Add", onClick = { onConfirm(names) }, enabled = names.isNotEmpty())
+            DialogConfirmButton(text = stringResource(R.string.action_add), onClick = { onConfirm(names) }, enabled = names.isNotEmpty())
         },
-        dismissButton = { DialogDismissButton(text = "Cancel", onClick = onDismiss) },
+        dismissButton = { DialogDismissButton(text = stringResource(R.string.action_cancel), onClick = onDismiss) },
     )
 }

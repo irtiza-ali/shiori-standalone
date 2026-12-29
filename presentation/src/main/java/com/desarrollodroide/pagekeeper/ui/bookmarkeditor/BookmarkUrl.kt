@@ -1,5 +1,8 @@
 package com.desarrollodroide.pagekeeper.ui.bookmarkeditor
 
+import androidx.annotation.StringRes
+import com.desarrollodroide.pagekeeper.R
+
 /**
  * Turns what someone typed into something the server will accept.
  *
@@ -42,10 +45,11 @@ fun isPlausibleBookmarkUrl(input: String): Boolean {
 }
 
 /** What to tell the user about an address the form won't take, or null if it is fine or empty. */
-fun bookmarkUrlProblem(input: String): String? = when {
+@StringRes
+fun bookmarkUrlProblem(input: String): Int? = when {
     input.isBlank() || isPlausibleBookmarkUrl(input) -> null
-    isPlausibleBookmarkUrl("http://${input.trim()}") -> "On your own network? Type http:// before it"
-    else -> "That does not look like a link"
+    isPlausibleBookmarkUrl("http://${input.trim()}") -> R.string.bookmark_link_add_http
+    else -> R.string.bookmark_link_invalid
 }
 
 /**

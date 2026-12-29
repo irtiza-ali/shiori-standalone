@@ -1,7 +1,9 @@
 package com.desarrollodroide.pagekeeper.ui.tags
 
 import com.desarrollodroide.common.result.Result
+import com.desarrollodroide.data.repository.DuplicateTagNameException
 import com.desarrollodroide.data.repository.LocalBookmarkLibrary
+import com.desarrollodroide.pagekeeper.R
 import com.desarrollodroide.model.Tag
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOf
@@ -29,17 +31,17 @@ class TagsViewModelTest {
     fun removeDispatcher() = Dispatchers.resetMain()
 
     @Test
-    fun `a rejected rename reports an action error`() = runTest(dispatcher) {
+    fun `a duplicate rename reports the validation reason`() = runTest(dispatcher) {
         val library = mock<LocalBookmarkLibrary>()
         val tag = Tag(id = 1, name = "Reading")
         whenever(library.getLocalTags()).thenReturn(flowOf(listOf(tag)))
         whenever(library.renameTag(tag.id, "History")).thenReturn(
-            flowOf(Result.Error(Result.ErrorType.Unknown(IllegalArgumentException("A tag with this name already exists"))))
+            flowOf(Result.Error(Result.ErrorType.Unknown(DuplicateTagNameException())))
         )
         val model = TagsViewModel(library)
         model.renameTag(tag, "History")
         testScheduler.runCurrent()
         verify(library).renameTag(tag.id, "History")
-        assertEquals("Could not rename tag", model.actionError.value)
+        assertEquals(R.string.tag_name_duplicate, model.actionError.value)
     }
 }

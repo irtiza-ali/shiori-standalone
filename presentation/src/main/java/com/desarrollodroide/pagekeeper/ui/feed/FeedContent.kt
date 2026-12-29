@@ -34,6 +34,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -61,6 +62,7 @@ fun FeedContent(
     tagToHide: Tag?,
     showOnlyHiddenTag: Boolean,
     selectedIds: Set<Int> = emptySet(),
+    onCannotScroll: () -> Unit = {},
 ) {
     val isRefreshing = run {
         bookmarksPagingItems.loadState.refresh is LoadState.Loading
@@ -77,6 +79,11 @@ fun FeedContent(
         )
     }
     val gridState = rememberLazyStaggeredGridState()
+    val onShortList by rememberUpdatedState(onCannotScroll)
+    LaunchedEffect(gridState) {
+        snapshotFlow { !gridState.canScrollForward && !gridState.canScrollBackward }
+            .collect { if (it) onShortList() }
+    }
     val pullToRefreshState = rememberPullToRefreshState()
 
     // Appended pages leave the leading bookmark unchanged.

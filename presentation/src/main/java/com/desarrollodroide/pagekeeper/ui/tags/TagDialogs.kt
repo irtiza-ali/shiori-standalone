@@ -1,5 +1,8 @@
 package com.desarrollodroide.pagekeeper.ui.tags
 
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import com.desarrollodroide.pagekeeper.R
 import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.ui.text.style.TextAlign
@@ -18,6 +21,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,11 +70,13 @@ fun TagNameDialog(
                 onValueChange = { name = it },
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
-                label = { Text("Name") },
+                label = { Text(stringResource(R.string.tag_name)) },
                 singleLine = true,
                 isError = isDuplicate,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { if (canConfirm) onConfirm(trimmed) }),
                 supportingText = if (isDuplicate) {
-                    { Text("A tag with that name already exists") }
+                    { Text(stringResource(R.string.tag_name_duplicate)) }
                 } else null,
             )
         },
@@ -76,7 +84,7 @@ fun TagNameDialog(
             DialogConfirmButton(text = confirmLabel, onClick = { onConfirm(trimmed) }, enabled = canConfirm)
         },
         dismissButton = {
-            DialogDismissButton(text = "Cancel", onClick = onDismiss)
+            DialogDismissButton(text = stringResource(R.string.action_cancel), onClick = onDismiss)
         },
     )
 }
@@ -91,26 +99,24 @@ fun DeleteTagDialog(
         onDismissRequest = onDismiss,
         icon = Icons.Outlined.Delete,
         tone = DialogTone.Danger,
-        title = "Delete \"${tag.name}\"?",
+        title = stringResource(R.string.tag_delete_title, tag.name),
         text = {
             Text(
                 modifier = Modifier.fillMaxWidth(),
                 textAlign = TextAlign.Center,
                 style = MaterialTheme.typography.bodyLarge,
                 text = if (tag.nBookmarks > 0) {
-                    "It will be removed from ${tag.nBookmarks} bookmark" +
-                        (if (tag.nBookmarks == 1) "." else "s.") +
-                        " The bookmarks themselves are kept."
+                    pluralStringResource(R.plurals.tag_delete_in_use, tag.nBookmarks, tag.nBookmarks)
                 } else {
-                    "This tag is not used by any bookmark."
+                    stringResource(R.string.tag_delete_unused)
                 }
             )
         },
         confirmButton = {
-            DialogConfirmButton(text = "Delete", onClick = onConfirm, destructive = true)
+            DialogConfirmButton(text = stringResource(R.string.action_delete), onClick = onConfirm, destructive = true)
         },
         dismissButton = {
-            DialogDismissButton(text = "Cancel", onClick = onDismiss)
+            DialogDismissButton(text = stringResource(R.string.action_cancel), onClick = onDismiss)
         },
     )
 }
@@ -120,8 +126,8 @@ fun DeleteTagDialog(
 private fun TagNameDialogPreview() {
     ShioriTheme {
         TagNameDialog(
-            title = "Rename tag",
-            confirmLabel = "Rename",
+            title = stringResource(R.string.tag_rename),
+            confirmLabel = stringResource(R.string.action_rename),
             initialName = "android",
             existingNames = listOf("kotlin"),
             onDismiss = {},

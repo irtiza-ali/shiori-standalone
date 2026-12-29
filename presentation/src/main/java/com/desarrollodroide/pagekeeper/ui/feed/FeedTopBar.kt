@@ -1,5 +1,6 @@
 package com.desarrollodroide.pagekeeper.ui.feed
 
+import androidx.compose.ui.res.pluralStringResource
 import com.desarrollodroide.pagekeeper.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.heightIn
@@ -144,7 +145,7 @@ fun TopBar(
                     FilterChip(
                         selected = continueReading,
                         onClick = onContinueReadingClick,
-                        label = { Text("Continue reading") },
+                        label = { Text(stringResource(R.string.library_continue_reading)) },
                         modifier = Modifier.padding(horizontal = 16.dp),
                     )
                 }
@@ -167,35 +168,20 @@ fun TopBar(
     }
 }
 
-/** What the line above the count says, and the note beside it, for what is narrowing the list. */
-internal data class LibraryNarrowing(val overline: String, val note: String?)
-
-/**
- * The count is of what the list shows, so the words around it say why it may be smaller than the
- * library: a tag filter, a search, both, or the hidden tag view.
- */
-internal fun libraryNarrowing(tagCount: Int, searching: Boolean, showOnlyHiddenTag: Boolean): LibraryNarrowing {
-    val tags = when (tagCount) {
-        0 -> null
-        1 -> "1 tag"
-        else -> "$tagCount tags"
-    }
-    return when {
-        showOnlyHiddenTag -> LibraryNarrowing(
-            overline = "HIDDEN TAG",
-            note = if (searching) "matching your search" else null,
-        )
-        tags != null && searching -> LibraryNarrowing("FILTERED", "$tags · matching your search")
-        tags != null -> LibraryNarrowing("FILTERED", "showing $tags")
-        searching -> LibraryNarrowing("SEARCH", "matching your search")
-        else -> LibraryNarrowing("YOUR LIBRARY", null)
-    }
+internal enum class LibraryNarrowing(val title: Int) {
+    ALL(R.string.library_title),
+    SEARCH(R.string.library_search_results),
+    HIDDEN(R.string.hidden_tag_single),
+    FILTERED(R.string.library_filtered),
 }
 
-/**
- * "YOUR LIBRARY" and the count, set large. It takes its height from the scroll behaviour, so it
- * shrinks to nothing as the list moves up and comes back when the list returns to the top.
- */
+internal fun libraryNarrowing(tagCount: Int, searching: Boolean, showOnlyHiddenTag: Boolean): LibraryNarrowing = when {
+    showOnlyHiddenTag -> LibraryNarrowing.HIDDEN
+    tagCount > 0 -> LibraryNarrowing.FILTERED
+    searching -> LibraryNarrowing.SEARCH
+    else -> LibraryNarrowing.ALL
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CollapsingLibraryHero(
@@ -231,12 +217,7 @@ private fun CollapsingLibraryHero(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = when (narrowing.overline) {
-                    "YOUR LIBRARY" -> "Library"
-                    "SEARCH" -> "Search results"
-                    "HIDDEN TAG" -> "Hidden tag"
-                    else -> "Filtered bookmarks"
-                },
+                text = stringResource(narrowing.title),
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.weight(1f),
                 maxLines = 1,
@@ -244,7 +225,7 @@ private fun CollapsingLibraryHero(
             )
             bookmarkCount?.let {
                 Text(
-                    text = "${NumberFormat.getIntegerInstance().format(it)} ${if (it == 1) "bookmark" else "bookmarks"}",
+                    text = pluralStringResource(R.plurals.library_bookmark_count, it, NumberFormat.getIntegerInstance().format(it)),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -277,6 +258,7 @@ private fun SearchField(
     modifier: Modifier = Modifier,
 ) {
     val keyboardController = LocalSoftwareKeyboardController.current
+    val searchLabel = stringResource(R.string.library_search)
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -301,7 +283,7 @@ private fun SearchField(
                     .weight(1f)
                     .heightIn(min = 48.dp)
                     .padding(start = 4.dp)
-                    .semantics { contentDescription = "Search bookmarks" },
+                    .semantics { contentDescription = searchLabel },
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(
                     color = MaterialTheme.colorScheme.onSurface
@@ -314,7 +296,7 @@ private fun SearchField(
                     Box(contentAlignment = Alignment.CenterStart) {
                         if (searchQuery.isEmpty()) {
                             Text(
-                                text = "Search bookmarks",
+                                text = searchLabel,
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -334,7 +316,7 @@ private fun SearchField(
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Close,
-                        contentDescription = "Clear search",
+                        contentDescription = stringResource(R.string.search_clear),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -422,7 +404,7 @@ private fun AppliedTagFilters(
                 trailingIcon = {
                     Icon(
                         imageVector = Icons.Filled.Close,
-                        contentDescription = "Remove ${tag.name} filter",
+                        contentDescription = stringResource(R.string.tag_remove_filter, tag.name),
                         modifier = Modifier.size(InputChipDefaults.IconSize),
                     )
                 },
@@ -436,7 +418,7 @@ private fun AppliedTagFilters(
             )
         }
         if (tags.size > 1) {
-            TextButton(onClick = onClearTags) { Text("Clear", fontWeight = FontWeight.Bold) }
+            TextButton(onClick = onClearTags) { Text(stringResource(R.string.action_clear), fontWeight = FontWeight.Bold) }
         }
     }
 }
@@ -473,7 +455,7 @@ internal fun SelectionTopBar(
                         contentColor = MaterialTheme.colorScheme.onSurface,
                     ),
                 ) {
-                    Icon(Icons.Default.Close, contentDescription = "Cancel selection")
+                    Icon(Icons.Default.Close, contentDescription = stringResource(R.string.selection_cancel))
                 }
             }
             Row(
@@ -500,7 +482,7 @@ internal fun SelectionTopBar(
                     )
                 }
                 Text(
-                    text = "selected",
+                    text = stringResource(R.string.selection_selected),
                     modifier = Modifier.padding(bottom = 8.dp),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Black,

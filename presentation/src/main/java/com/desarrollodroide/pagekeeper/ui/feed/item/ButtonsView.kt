@@ -1,5 +1,7 @@
 package com.desarrollodroide.pagekeeper.ui.feed.item
 
+import androidx.compose.ui.res.stringResource
+import com.desarrollodroide.pagekeeper.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -48,14 +50,14 @@ fun ButtonsView(
     val items = remember(actions, getBookmark, error, editIcon, shareIcon, websiteIcon, deleteIcon) {
         buildList {
             actions.onClickEdit?.let { edit ->
-                add(CardAction("Edit", editIcon) { edit(getBookmark) })
+                add(CardAction(R.string.action_edit, editIcon) { edit(getBookmark) })
             }
-            add(CardAction("Share", shareIcon) { actions.onClickShare(getBookmark) })
+            add(CardAction(R.string.action_share, shareIcon) { actions.onClickShare(getBookmark) })
             actions.onFetchDetails?.let { fetch ->
-                add(CardAction("Fetch website details", websiteIcon) { fetch(getBookmark) })
+                add(CardAction(R.string.bookmark_fetch_details, websiteIcon) { fetch(getBookmark) })
             }
             actions.onClickDelete?.let { delete ->
-                add(CardAction("Delete", deleteIcon, error) { delete(getBookmark) })
+                add(CardAction(R.string.action_delete, deleteIcon, error) { delete(getBookmark) })
             }
         }
     }
@@ -77,14 +79,14 @@ fun ButtonsView(
                     contentColor = item.tint ?: MaterialTheme.colorScheme.onSurfaceVariant,
                 ),
             ) {
-                Icon(painter = item.icon, contentDescription = item.description)
+                Icon(painter = item.icon, contentDescription = stringResource(item.description))
             }
         }
     }
 }
 
 private class CardAction(
-    val description: String,
+    val description: Int,
     val icon: Painter,
     val tint: Color? = null,
     val onClick: () -> Unit,

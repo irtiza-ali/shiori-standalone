@@ -76,8 +76,8 @@ internal fun annotationMarkdown(title: String, url: String, annotations: List<Bo
         }
     }.joinToString("\n\n")
 
-internal enum class AnnotationFilter(val label: String) {
-    ALL("All"), NOTES("Notes"), HIGHLIGHTS("Highlights");
+internal enum class AnnotationFilter {
+    ALL, NOTES, HIGHLIGHTS;
 
     fun includes(annotation: BookmarkAnnotation): Boolean = when (this) {
         ALL -> true
