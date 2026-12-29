@@ -41,6 +41,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.text.HtmlCompat
 import androidx.core.view.doOnLayout
 import com.desarrollodroide.data.local.preferences.ReaderStyle
+import com.desarrollodroide.model.BookmarkAnnotation
 import com.desarrollodroide.data.website.decodeStaticArticleImage
 import com.desarrollodroide.data.website.isSupportedArticleImageSize
 import com.desarrollodroide.data.website.prepareArticleForReading
@@ -66,12 +67,18 @@ internal fun NativeArticleText(
     onArticleTap: () -> Unit = {},
     search: ReaderSearch = remember { ReaderSearch() },
     style: ReaderStyle = ReaderStyle(),
+    annotations: List<BookmarkAnnotation> = emptyList(),
+    navigation: ArticleAnnotationNavigation = remember { ArticleAnnotationNavigation() },
+    onSelection: (ArticleSelection, Boolean) -> Unit = { _, _ -> },
+    onHighlightTap: (Long) -> Unit = {},
 ) {
     val colors = style.background.readerColors(MaterialTheme.colorScheme)
     val typeface = remember(style.typeface) { Typeface.create(style.typeface.systemFamily, Typeface.NORMAL) }
     val currentOnProgress by rememberUpdatedState(onProgress)
     val currentOnPositionChanged by rememberUpdatedState(onPositionChanged)
     val currentOnArticleTap by rememberUpdatedState(onArticleTap)
+    val currentOnSelection by rememberUpdatedState(onSelection)
+    val currentHighlightTap by rememberUpdatedState(onHighlightTap)
     val horizontalPadding = with(LocalDensity.current) { style.sideMargin.dp.roundToPx() }
     val verticalPadding = with(LocalDensity.current) { 12.dp.roundToPx() }
     val resources = LocalContext.current.resources
@@ -87,6 +94,23 @@ internal fun NativeArticleText(
             }
         }
     }
+    val anchors by produceState<Pair<Spanned, List<AnchoredAnnotation>>?>(
+        null, article, annotations, style.background, colors.surface,
+    ) {
+        val content = article ?: return@produceState
+        if (annotations.none { it.isHighlight }) {
+            value = content to emptyList()
+            return@produceState
+        }
+        value = withContext(Dispatchers.Default) {
+            val text = content.toString()
+            content to annotations.mapNotNull { annotation ->
+                val color = annotation.color ?: return@mapNotNull null
+                val range = annotationRange(text, annotation) ?: return@mapNotNull null
+                AnchoredAnnotation(annotation, range, color.ink(colors.surface, style.background))
+            }
+        }
+    }
     val query = search.query
     val matches by produceState<NativeMatches?>(null, article, query) {
         value = null
@@ -99,10 +123,13 @@ internal fun NativeArticleText(
     AndroidView(
         modifier = modifier.clipToBounds().onSizeChanged { viewportWidth = it.width },
         factory = { context ->
-            val textView = TextView(context).apply {
+            val textView = NativeArticleHighlights(context).apply {
                 includeFontPadding = false
                 setTextIsSelectable(true)
-                movementMethod = SelectableLinkMovement(context) { currentOnArticleTap() }
+                movementMethod = SelectableLinkMovement(context, { currentOnArticleTap() }, { currentHighlightTap(it) })
+                customSelectionActionModeCallback = AnnotationSelectionMenu(this) { selection, note ->
+                    currentOnSelection(selection, note)
+                }
             }
             object : ScrollView(context) {
                 private var layingOut = false
@@ -142,11 +169,25 @@ internal fun NativeArticleText(
                 val finder = NativeArticleFind(this, textView, search)
                 setTag(com.desarrollodroide.pagekeeper.R.id.article_finder, finder)
                 search.move = finder::move
+                navigation.jump = { id ->
+                    val offset = textView.offsetOf(id)
+                    if (offset == null) false
+                    else {
+                        textView.doOnLayout {
+                            val layout = textView.layout ?: return@doOnLayout
+                            scrollTo(0, textView.totalPaddingTop + layout.getLineTop(layout.getLineForOffset(offset)) - height / 4)
+                        }
+                        true
+                    }
+                }
             }
         },
-        onRelease = { search.move = null },
+        onRelease = {
+            search.move = null
+            navigation.jump = null
+        },
         update = { scrollView ->
-            val textView = scrollView.getChildAt(0) as TextView
+            val textView = scrollView.getChildAt(0) as NativeArticleHighlights
             if (textView.textSize != textSizePx) {
                 textView.setTextSize(TypedValue.COMPLEX_UNIT_PX, textSizePx)
             }
@@ -160,6 +201,7 @@ internal fun NativeArticleText(
                 textView.tag = article
                 textView.setText(article, TextView.BufferType.SPANNABLE)
             }
+            textView.applyHighlights(anchors?.takeIf { it.first === article }?.second.orEmpty())
             val finder = scrollView.getTag(com.desarrollodroide.pagekeeper.R.id.article_finder) as NativeArticleFind
             finder.update(
                 matches?.takeIf { it.article === article && it.query == query },
@@ -216,20 +258,24 @@ private fun formatArticleText(html: String, resources: Resources, imageWidth: In
 private class SelectableLinkMovement(
     context: android.content.Context,
     private val onArticleTap: () -> Unit,
+    private val onHighlightTap: (Long) -> Unit,
 ) : ArrowKeyMovementMethod() {
     private val tap = ArticleTap(context)
     private var pressedLink: ClickableSpan? = null
 
     override fun onTouchEvent(widget: TextView, buffer: Spannable, event: MotionEvent): Boolean {
-        fun linkAtTouch(): ClickableSpan? {
+        fun offsetAtTouch(): Int? {
             val layout = widget.layout ?: return null
             val x = event.x - widget.totalPaddingLeft + widget.scrollX
             val y = event.y - widget.totalPaddingTop + widget.scrollY
             if (y < 0 || y >= layout.height) return null
             val line = layout.getLineForVertical(y.toInt())
             if (x < layout.getLineLeft(line) || x >= layout.getLineRight(line)) return null
-            val offset = layout.getOffsetForHorizontal(line, x)
-            return buffer.getSpans(offset, offset, ClickableSpan::class.java).firstOrNull()
+            return layout.getOffsetForHorizontal(line, x)
+        }
+        fun linkAtTouch(): ClickableSpan? = offsetAtTouch()?.let { offset ->
+            buffer.getSpans(offset, offset, ClickableSpan::class.java)
+                .firstOrNull { offset >= buffer.getSpanStart(it) && offset < buffer.getSpanEnd(it) }
         }
 
         val tapped = tap.accept(event, widget.hasSelection())
@@ -245,7 +291,18 @@ private class SelectableLinkMovement(
                         link.onClick(widget)
                         return true
                     }
-                    if (currentLink == null && link == null) onArticleTap()
+                    if (currentLink == null && link == null) {
+                        val highlight = offsetAtTouch()?.let { offset ->
+                            buffer.getSpans(offset, offset, AnnotationMarker::class.java)
+                                .filter { offset >= buffer.getSpanStart(it) && offset < buffer.getSpanEnd(it) }
+                                .maxByOrNull { it.id }
+                        }
+                        if (highlight != null) {
+                            onHighlightTap(highlight.id)
+                            return true
+                        }
+                        onArticleTap()
+                    }
                 }
             }
         }

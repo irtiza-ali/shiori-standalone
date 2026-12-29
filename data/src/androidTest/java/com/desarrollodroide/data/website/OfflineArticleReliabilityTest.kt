@@ -18,6 +18,9 @@ import com.desarrollodroide.data.local.room.database.BookmarksDatabase
 import com.desarrollodroide.data.repository.ErrorHandlerImpl
 import com.desarrollodroide.data.repository.LocalBookmarkLibrary
 import com.desarrollodroide.model.Bookmark
+import com.desarrollodroide.model.BookmarkAnnotation
+import com.desarrollodroide.model.HighlightColor
+import com.desarrollodroide.data.repository.BookmarkAnnotations
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -52,6 +55,34 @@ class OfflineArticleReliabilityTest {
     @After
     fun tearDown() {
         database.close()
+    }
+
+    @Test
+    fun removingOfflineCopiesKeepsStandaloneNotesAndRemovesPassageHighlights() = runBlocking {
+        WorkManagerTestInitHelper.initializeTestWorkManager(
+            context, Configuration.Builder().setExecutor(SynchronousExecutor()).build(),
+        )
+        val offline = OfflineArticles(database, WorkManager.getInstance(context))
+        val repository = BookmarkAnnotations(database)
+        val html = "<p>Example article</p>"
+        val id = createBookmark()
+        suspend fun storeHighlight() {
+            database.bookmarksDao().setArticleRequest(id, url, "saved")
+            storeArticle(database, id, "saved", url, html)
+            repository.create(BookmarkAnnotation(
+                bookmarkId = id, startOffset = 0, endOffset = 7, quote = "Example",
+                color = HighlightColor.YELLOW,
+            ), url, html)
+        }
+
+        storeHighlight()
+        repository.create(BookmarkAnnotation(bookmarkId = id, note = "Standalone"), url, html)
+        offline.remove(id)
+        assertEquals(listOf("Standalone"), repository.observe(id).first().map { it.note })
+
+        storeHighlight()
+        offline.removeAll()
+        assertEquals(listOf("Standalone"), repository.observe(id).first().map { it.note })
     }
 
     @Test

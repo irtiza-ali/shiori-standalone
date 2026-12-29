@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import com.desarrollodroide.data.helpers.ThemeMode
+import com.desarrollodroide.model.HighlightColor
 import com.desarrollodroide.model.Tag
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -15,6 +16,7 @@ import kotlinx.coroutines.flow.map
 internal object PreferenceKeys {
     val theme = stringPreferencesKey("theme_mode")
     val dynamicColors = booleanPreferencesKey("use_dynamic_colors")
+    val highlightColor = stringPreferencesKey("last_highlight_color")
     val readerStyle = stringPreferencesKey("reader_style")
     val font = stringPreferencesKey("reader_font_size")
     val autoDownload = booleanPreferencesKey("auto_download_articles")
@@ -37,6 +39,13 @@ class SettingsPreferencesDataSourceImpl(
     override val readerFontSizeFlow = dataStore.data.map {
         ReaderFontSize.fromStoredName(it[PreferenceKeys.font]) ?: ReaderFontSize.STANDARD
     }
+    override val lastHighlightColor = dataStore.data.map { preferences ->
+        HighlightColor.entries.firstOrNull { it.name == preferences[PreferenceKeys.highlightColor] }
+            ?: HighlightColor.YELLOW
+    }
+
+    override suspend fun setLastHighlightColor(color: HighlightColor) = set(PreferenceKeys.highlightColor, color.name)
+
     override val readerStyleFlow = dataStore.data.map { ReaderStyle.decode(it[PreferenceKeys.readerStyle]) }
 
     override suspend fun updateReaderStyle(change: (ReaderStyle) -> ReaderStyle) {

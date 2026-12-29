@@ -30,6 +30,9 @@ class StandaloneMigrationTest {
     @Test
     fun versionElevenBackfillsWordCountForAnExistingOfflineArticle() = checkUpgradeFrom(11)
 
+    @Test
+    fun versionTwelveAddsAnnotationsWithoutChangingTheArticle() = checkUpgradeFrom(12)
+
     private fun checkUpgradeFrom(version: Int) = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val file = File.createTempFile("migration-v$version-", ".db", context.cacheDir)
@@ -78,13 +81,14 @@ class StandaloneMigrationTest {
                 }
                 db.version = minOf(version, 10)
             }
-            if (version == 11) {
+            if (version >= 11) {
                 val config = SupportSQLiteOpenHelper.Configuration.builder(context)
                     .name(file.absolutePath)
-                    .callback(object : SupportSQLiteOpenHelper.Callback(11) {
+                    .callback(object : SupportSQLiteOpenHelper.Callback(version) {
                         override fun onCreate(db: SupportSQLiteDatabase) = error("Expected the existing library")
                         override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
                             BookmarksDatabase.MIGRATION_10_11.migrate(db)
+                            if (version >= 12) BookmarksDatabase.MIGRATION_11_12.migrate(db)
                         }
                     })
                     .build()
@@ -97,6 +101,7 @@ class StandaloneMigrationTest {
                     BookmarksDatabase.MIGRATION_9_10,
                     BookmarksDatabase.MIGRATION_10_11,
                     BookmarksDatabase.MIGRATION_11_12,
+                    BookmarksDatabase.MIGRATION_12_13,
                 )
                 .build()
             try {
@@ -113,6 +118,7 @@ class StandaloneMigrationTest {
                     expectedTags.keys.associateWith { 1 },
                     migrated.tagDao().observeTagsWithCounts().first().associate { it.name to it.nBookmarks },
                 )
+                assertEquals(emptyList<Any>(), migrated.annotationsDao().observe(10).first())
                 assertEquals(2, bookmark.bookmark.wordCount)
                 assertEquals(0f, bookmark.bookmark.readingProgress, 0f)
                 assertNull(bookmark.bookmark.lastReadAt)

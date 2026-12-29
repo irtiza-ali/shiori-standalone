@@ -28,9 +28,12 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Sell
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingToolbarDefaults
@@ -78,6 +81,8 @@ internal fun ReaderControls(
     readerStyle: ReaderStyle = ReaderStyle(),
     styleMaxHeight: Dp = 320.dp,
     onReaderStyle: ((ReaderStyle) -> ReaderStyle) -> Unit = {},
+    annotationCount: Int = 0,
+    onAnnotations: (() -> Unit)? = null,
 ) {
     var showSearch by rememberSaveable { mutableStateOf(false) }
     var showFonts by rememberSaveable { mutableStateOf(false) }
@@ -130,6 +135,23 @@ internal fun ReaderControls(
             ) {
                 Row(Modifier.horizontalScroll(rememberScrollState())) {
                     ReaderAction(Icons.AutoMirrored.Filled.ArrowBack, "Back", onBack)
+                    if (onAnnotations != null) {
+                        IconButton(
+                            onClick = {
+                                closeSearch()
+                                showFonts = false
+                                onAnnotations()
+                            },
+                            shapes = IconButtonDefaults.shapes(),
+                            modifier = Modifier.size(44.dp),
+                        ) {
+                            BadgedBox(badge = {
+                                if (annotationCount > 0) Badge { Text(annotationCount.toString()) }
+                            }) {
+                                Icon(Icons.Outlined.EditNote, "Notes & Highlights")
+                            }
+                        }
+                    }
                     ReaderAction(Icons.Outlined.Sell, "Manage tags", onTags)
                     ReaderAction(Icons.Filled.Search, "Search in article") {
                         if (showSearch) closeSearch() else {

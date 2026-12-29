@@ -1,6 +1,9 @@
 package com.desarrollodroide.pagekeeper.ui.readablecontent
 
+import android.text.Spanned
 import android.text.method.ArrowKeyMovementMethod
+import com.desarrollodroide.model.BookmarkAnnotation
+import com.desarrollodroide.model.HighlightColor
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ScrollView
@@ -70,6 +73,39 @@ class NativeArticleTextTest {
             val scrollRange = reader.getChildAt(0).height - reader.height
             assertEquals(0.5f, reader.scrollY.toFloat() / scrollRange, 0.06f)
         }
+    }
+
+    @Test
+    fun anchorsDecodedRtlTextAndJumpsToTheHighlightedPassage() {
+        val navigation = ArticleAnnotationNavigation()
+        val quote = "שלום &"
+        val annotation = BookmarkAnnotation(
+            id = 5, bookmarkId = 1, startOffset = 0, endOffset = quote.length,
+            quote = quote, note = "An attached note", color = HighlightColor.GREEN,
+        )
+        val html = "<p>A separate paragraph at the beginning.</p>".repeat(120) + "<p>שלום &amp; other text.</p>"
+        rule.setContent {
+            ShioriTheme {
+                NativeArticleText(
+                    html = html, isRtl = true, fontSizePercent = 100,
+                    modifier = Modifier.width(300.dp).height(350.dp), onProgress = {},
+                    annotations = listOf(annotation), navigation = navigation,
+                )
+            }
+        }
+        rule.waitUntil(15_000) {
+            rule.runOnIdle {
+                val text = (reader()?.getChildAt(0) as? TextView)?.text as? Spanned
+                text != null && text.getSpans(0, text.length, AnnotationMarker::class.java).isNotEmpty()
+            }
+        }
+        rule.runOnIdle {
+            val text = (reader()?.getChildAt(0) as TextView).text as Spanned
+            val span = text.getSpans(0, text.length, AnnotationMarker::class.java).single()
+            assertEquals(quote, text.subSequence(text.getSpanStart(span), text.getSpanEnd(span)).toString())
+            assertTrue(navigation.jump?.invoke(annotation.id) == true)
+        }
+        rule.waitUntil(10_000) { rule.runOnIdle { (reader()?.scrollY ?: 0) > 0 } }
     }
 
     private fun reader(): ScrollView? =

@@ -2,6 +2,8 @@ package com.desarrollodroide.data.backup
 
 import com.desarrollodroide.data.website.ArticleExtractor
 import com.google.gson.JsonObject
+import com.desarrollodroide.model.BookmarkAnnotation
+import com.desarrollodroide.model.HighlightColor
 import java.io.ByteArrayOutputStream
 import java.io.FilterInputStream
 import java.util.zip.CRC32
@@ -17,6 +19,26 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class BookmarkFilesTest {
+    @Test
+    fun `JSON and ZIP v1 carry passage highlights and article notes`() {
+        val notes = listOf(
+            BookmarkAnnotation(
+                bookmarkId = 0, startOffset = 2, endOffset = 8, quote = "שלום &",
+                prefixContext = "A ", suffixContext = " B", color = HighlightColor.PINK, note = "Quote note",
+            ),
+            BookmarkAnnotation(bookmarkId = 0, note = "Article note"),
+        )
+        val library = PortableLibrary(listOf(PortableBookmark(
+            "https://example.com/", annotations = notes, article = "<p>A שלום &amp; B</p>",
+        )))
+        for (format in listOf(BookmarkFileFormat.JSON, BookmarkFileFormat.ZIP)) {
+            val bytes = ByteArrayOutputStream().apply { BookmarkFiles.write(this, format, library) }.toByteArray()
+            val restored = BookmarkFiles.read(bytes.inputStream()).second.bookmarks.single()
+            assertEquals(notes, restored.annotations)
+            assertEquals(library.bookmarks.single().article.takeIf { format == BookmarkFileFormat.ZIP }, restored.article)
+        }
+    }
+
     @Test
     fun `a truncated ZIP with all local entries cannot be restored`() {
         val output = ByteArrayOutputStream()

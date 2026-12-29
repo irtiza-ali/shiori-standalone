@@ -1,6 +1,7 @@
 package com.desarrollodroide.data.local.preferences
 
 import com.desarrollodroide.data.helpers.ThemeMode
+import com.desarrollodroide.model.HighlightColor
 import com.desarrollodroide.model.Tag
 import kotlinx.coroutines.flow.Flow
 
@@ -10,6 +11,8 @@ interface SettingsPreferenceDataSource {
     val useTwoPaneLayoutFlow: Flow<Boolean>
     val readerFontSizeFlow: Flow<ReaderFontSize>
     suspend fun setReaderFontSize(size: ReaderFontSize)
+    val lastHighlightColor: Flow<HighlightColor>
+    suspend fun setLastHighlightColor(color: HighlightColor)
     val readerStyleFlow: Flow<ReaderStyle>
     suspend fun updateReaderStyle(change: (ReaderStyle) -> ReaderStyle)
 

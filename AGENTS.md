@@ -1,7 +1,7 @@
 # Shiori Standalone
 
 Shiori Standalone (`org.shiori.standalone`) opens directly into the local
-bookmark library. Room v12 stores bookmarks, tags, saved articles, and reading positions.
+bookmark library. Room v13 stores bookmarks, tags, saved articles, reading positions, and annotations.
 Preferences DataStore stores app settings. WorkManager retrieves website
 details and offline articles over public HTTPS.
 

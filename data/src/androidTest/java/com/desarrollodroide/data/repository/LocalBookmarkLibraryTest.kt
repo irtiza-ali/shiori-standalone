@@ -10,6 +10,8 @@ import java.io.File
 import java.net.URI
 import java.util.Base64
 import com.desarrollodroide.model.Bookmark
+import com.desarrollodroide.model.BookmarkAnnotation
+import com.desarrollodroide.model.HighlightColor
 import com.desarrollodroide.model.Tag
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -22,6 +24,47 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LocalBookmarkLibraryTest {
+    @Test
+    fun annotationsCanBeEditedAndAreRemovedOnUrlChangeOrBookmarkDeletion() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = Room.inMemoryDatabaseBuilder(context, BookmarksDatabase::class.java).build()
+        try {
+            val library = LocalBookmarkLibrary(db, ErrorHandlerImpl())
+            val repo = BookmarkAnnotations(db)
+            val url = "https://example.com/annotated"
+            val html = "<p>Passage</p>"
+            library.add(Bookmark(url = url, title = "Article"))
+            val row = db.bookmarksDao().getAll().first().single()
+            db.bookmarksDao().setArticleRequest(row.id, url, "saved")
+            storeArticle(db, row.id, "saved", url, html)
+            val id = repo.create(BookmarkAnnotation(
+                bookmarkId = row.id, startOffset = 0, endOffset = 7, quote = "Passage",
+                color = HighlightColor.YELLOW,
+            ), url, html)
+            val note = repo.create(BookmarkAnnotation(bookmarkId = row.id, note = "Standalone"), url, html)
+            assertEquals(2, repo.observeCount(row.id).first())
+            repo.update(id, row.id, note = "Attached")
+            repo.update(id, row.id, changeColor = HighlightColor.BLUE)
+            val saved = repo.observe(row.id).first()
+            assertEquals(listOf(note, id), saved.map { it.id })
+            assertEquals("Attached", saved.last().note)
+            assertEquals(HighlightColor.BLUE, saved.last().color)
+            repo.delete(id, row.id)
+            assertEquals(1, repo.observeCount(row.id).first())
+
+            library.edit(row.toDomainModel().copy(url = "https://example.com/replacement"))
+            assertEquals(0, repo.observeCount(row.id).first())
+            val replacement = "https://example.com/replacement"
+            db.bookmarksDao().setArticleRequest(row.id, replacement, "replacement")
+            storeArticle(db, row.id, "replacement", replacement, html)
+            repo.create(BookmarkAnnotation(bookmarkId = row.id, note = "Replacement"), replacement, html)
+            library.delete(row.id)
+            assertEquals(0, repo.observeCount(row.id).first())
+        } finally {
+            db.close()
+        }
+    }
+
     @Test
     fun migratesOldThumbnailsAndRemovesThemAfterEditOrDeletion() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext

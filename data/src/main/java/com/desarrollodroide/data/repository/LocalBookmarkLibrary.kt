@@ -136,7 +136,10 @@ class LocalBookmarkLibrary(
                 metadataKey = key,
                 articleRequestKey = if (changedUrl) null else current.articleRequestKey,
             )
-            if (changedUrl) articles.deleteBookmarkHtml(bookmark.id)
+            if (changedUrl) {
+                articles.deleteBookmarkHtml(bookmark.id)
+                database.annotationsDao().deleteForBookmark(bookmark.id)
+            }
             bookmarks.updateBookmarkWithTags(saved, resolveTags(bookmark.tags.map { it.name }).map { it.id })
             if (changedUrl) current to saved else null
         }

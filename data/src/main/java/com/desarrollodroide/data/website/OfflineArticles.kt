@@ -152,6 +152,7 @@ class OfflineArticles(private val database: BookmarksDatabase, private val work:
         requests.withLock {
             withContext(NonCancellable) {
                 database.withTransaction {
+                    database.annotationsDao().deleteHighlights(id)
                     bookmarks.clearArticle(id)
                     articles.deleteBookmarkHtml(id)
                 }
@@ -165,6 +166,7 @@ class OfflineArticles(private val database: BookmarksDatabase, private val work:
         requests.withLock {
             withContext(NonCancellable) {
                 database.withTransaction {
+                    database.annotationsDao().deleteAllHighlights()
                     bookmarks.clearArticles()
                     articles.deleteAll()
                 }

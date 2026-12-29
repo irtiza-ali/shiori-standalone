@@ -13,6 +13,8 @@ import com.desarrollodroide.data.repository.LocalBookmarkLibrary
 import com.desarrollodroide.data.website.BookmarkThumbnails
 import com.desarrollodroide.data.website.storeArticle
 import com.desarrollodroide.model.Bookmark
+import com.desarrollodroide.model.BookmarkAnnotation
+import com.desarrollodroide.model.HighlightColor
 import com.desarrollodroide.model.Tag
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -31,6 +33,43 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LibraryBackupTest {
+    @Test
+    fun annotationRestoreMergesIdempotentlyAndFullZipReplaces() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val folder = File(context.cacheDir, "annotation-backup-${UUID.randomUUID()}").apply { mkdir() }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val target = Room.inMemoryDatabaseBuilder(context, BookmarksDatabase::class.java).build()
+        try {
+            val backup = LibraryBackup(target, preferences(folder, scope), folder, BookmarkThumbnails(folder, folder))
+            val url = "https://example.com/notes"
+            val annotations = listOf(
+                BookmarkAnnotation(
+                    bookmarkId = 0, startOffset = 0, endOffset = 5, quote = "Saved",
+                    color = HighlightColor.GREEN, note = "Attached",
+                ),
+                BookmarkAnnotation(bookmarkId = 0, note = "Standalone"),
+            )
+            val source = PortableLibrary(listOf(PortableBookmark(url, article = "<p>Saved article</p>", annotations = annotations)))
+            fun encoded(format: BookmarkFileFormat) =
+                ByteArrayOutputStream().apply { BookmarkFiles.write(this, format, source) }.toByteArray()
+            val json = backup.prepare { encoded(BookmarkFileFormat.JSON).inputStream() }
+            backup.restore(json, replace = false)
+            backup.restore(json, replace = false)
+            assertEquals(2, target.annotationsDao().getAll().size)
+            val zip = backup.prepare { encoded(BookmarkFileFormat.ZIP).inputStream() }
+            backup.restore(zip, replace = true)
+            val exported = ByteArrayOutputStream()
+            backup.export(BookmarkFileFormat.ZIP) { exported }
+            val roundTrip = backup.prepare { exported.toByteArray().inputStream() }.library.bookmarks.single()
+            assertEquals(annotations, roundTrip.annotations)
+            assertEquals("<p>Saved article</p>", roundTrip.article)
+        } finally {
+            target.close()
+            scope.cancel()
+            folder.deleteRecursively()
+        }
+    }
+
     @Test
     fun largeLibraryRestoresAndRemainsSearchableByTag() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext

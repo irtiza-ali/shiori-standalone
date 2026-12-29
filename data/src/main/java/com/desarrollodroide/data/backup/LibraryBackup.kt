@@ -20,6 +20,8 @@ import com.desarrollodroide.model.SERVER_TIMESTAMP
 import com.desarrollodroide.model.Tag
 import com.desarrollodroide.model.serverTimestampNow
 import com.google.gson.JsonObject
+import com.desarrollodroide.data.local.room.entity.toEntity
+import com.desarrollodroide.data.local.room.entity.BookmarkAnnotationEntity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -57,13 +59,14 @@ class LibraryBackup(
 ) {
     private val bookmarks = database.bookmarksDao()
     private val tags = database.tagDao()
+    private val annotations = database.annotationsDao()
     private val articles = database.bookmarkHtmlDao()
     private val operations = Mutex()
 
     suspend fun export(format: BookmarkFileFormat, openOutput: () -> OutputStream): Int =
         withContext(Dispatchers.IO) {
             operations.withLock {
-                val snapshot = snapshot(format == BookmarkFileFormat.ZIP)
+                val snapshot = snapshot(format == BookmarkFileFormat.ZIP, format != BookmarkFileFormat.HTML)
                 val temporary = File.createTempFile("shiori-export-", ".tmp", cacheDir)
                 try {
                     temporary.outputStream().buffered().use { BookmarkFiles.write(it, format, snapshot) }
@@ -123,12 +126,18 @@ class LibraryBackup(
                         }
                         for (name in source.tags.filter(String::isNotBlank)) resolve(name)
                         val byUrl = bookmarks.getAllWithTags().first().associateByTo(mutableMapOf()) { it.bookmark.normalizedUrl }
+                        val annotationKeys = if (!replace && source.bookmarks.any { it.annotations.isNotEmpty() }) {
+                            annotations.getAll().mapTo(mutableSetOf()) { it.identity() }
+                        } else mutableSetOf()
+                        val pendingAnnotations = mutableListOf<BookmarkAnnotationEntity>()
                         val pendingRows = mutableListOf<BookmarkWithTags>()
                         val pendingArticles = mutableMapOf<Int, BookmarkHtmlEntity>()
                         suspend fun flush() {
                             if (pendingRows.isEmpty()) return
                             bookmarks.insertPageWithTags(pendingRows)
                             if (pendingArticles.isNotEmpty()) articles.insertOrUpdateAll(pendingArticles.values.toList())
+                            if (pendingAnnotations.isNotEmpty()) annotations.insertAll(pendingAnnotations)
+                            pendingAnnotations.clear()
                             pendingRows.clear()
                             pendingArticles.clear()
                         }
@@ -172,6 +181,10 @@ class LibraryBackup(
                             val withTags = BookmarkWithTags(row, allTags)
                             pendingRows += withTags
                             if (article != null) pendingArticles[id] = BookmarkHtmlEntity(id, row.url, article)
+                            incoming.annotations.forEach { annotation ->
+                                val entity = annotation.copy(id = 0, bookmarkId = id).toEntity()
+                                if (replace || annotationKeys.add(entity.identity())) pendingAnnotations += entity
+                            }
                             if (pendingRows.size >= 200) flush()
                             byUrl[key] = withTags
                             if (local == null) added++ else merged++
@@ -196,9 +209,11 @@ class LibraryBackup(
             }
         }
 
-    private suspend fun snapshot(full: Boolean): PortableLibrary {
+    private suspend fun snapshot(full: Boolean, includeAnnotations: Boolean): PortableLibrary {
         val settings = if (full) backupSettings() else null
         return database.withTransaction {
+            val notesByBookmark = if (includeAnnotations) annotations.getAll().groupBy { it.bookmarkId }
+            else emptyMap()
             var assetBytes = 0L
             val rows = bookmarks.getAllWithTags().first().sortedBy { it.bookmark.id }.map { (row, tags) ->
                 val article = if (full && row.hasContent) {
@@ -210,6 +225,7 @@ class LibraryBackup(
                 PortableBookmark(
                     row.url, row.title, row.excerpt, row.author, row.createdAt, row.modified,
                     tags.map { it.name }, article, image,
+                    notesByBookmark[row.id].orEmpty().map { it.toDomain().copy(id = 0, bookmarkId = 0) },
                 )
             }
             PortableLibrary(rows, tags.getAllTags().first().map { it.name }.sorted(), settings)
@@ -278,6 +294,8 @@ private data class BackupSettings(
 }
 
 private fun tagKey(name: String) = name.trim().lowercase(Locale.ROOT)
-private fun validTimestamp(value: String) = value.takeIf {
+private fun BookmarkAnnotationEntity.identity() = copy(id = 0, createdAt = "", updatedAt = "")
+
+internal fun validTimestamp(value: String) = value.takeIf {
     runCatching { LocalDateTime.parse(it, SERVER_TIMESTAMP) }.isSuccess
 }

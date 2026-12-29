@@ -4,6 +4,9 @@ import com.desarrollodroide.model.SERVER_TIMESTAMP
 import com.google.gson.JsonElement
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
+import com.desarrollodroide.model.BookmarkAnnotation
+import com.desarrollodroide.model.HighlightColor
+import com.desarrollodroide.model.serverTimestampNow
 import com.google.gson.JsonParser
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.jsoup.Jsoup
@@ -41,6 +44,7 @@ internal data class PortableBookmark(
     val tags: List<String> = emptyList(),
     val article: String? = null,
     val image: ByteArray? = null,
+    val annotations: List<BookmarkAnnotation> = emptyList(),
 )
 
 internal data class PortableLibrary(
@@ -218,6 +222,9 @@ internal object BookmarkFiles {
                 addProperty("created", bookmark.created)
                 addProperty("modified", bookmark.modified)
                 add("tags", jsonStrings(bookmark.tags))
+                if (bookmark.annotations.isNotEmpty()) {
+                    add("annotations", JsonArray().apply { bookmark.annotations.forEach { add(it.toJson()) } })
+                }
                 if (zipped && bookmark.article != null) addProperty("article", "articles/${index + 1}.html")
                 if (zipped && bookmark.image != null) addProperty("image", "images/${index + 1}.img")
             }
@@ -246,6 +253,8 @@ internal object BookmarkFiles {
             PortableBookmark(
                 url, row.string("title"), row.string("excerpt"), row.string("author"),
                 row.string("created"), row.string("modified"), row.strings("tags"), article, image,
+                row.get("annotations")?.takeUnless { it.isJsonNull }?.requireArray("annotations")
+                    ?.map { it.requireObject("annotation").toBookmarkAnnotation() }.orEmpty(),
             )
         }
         return PortableLibrary(bookmarks, root.strings("tags"), skipped = rows.size() - bookmarks.size)
@@ -373,6 +382,39 @@ internal fun portableUrl(value: String, allowUserInfo: Boolean = false): String?
         ftp.rawQuery?.let { append('?').append(it) }
         ftp.rawFragment?.let { append('#').append(it) }
     }
+}
+
+private fun BookmarkAnnotation.toJson() = JsonObject().apply {
+    startOffset?.let { addProperty("startOffset", it) }
+    endOffset?.let { addProperty("endOffset", it) }
+    quote?.let { addProperty("quote", it) }
+    prefixContext?.let { addProperty("prefixContext", it) }
+    suffixContext?.let { addProperty("suffixContext", it) }
+    color?.let { addProperty("color", it.name) }
+    note?.let { addProperty("note", it) }
+    addProperty("createdAt", createdAt)
+    addProperty("updatedAt", updatedAt)
+}
+
+private fun JsonObject.toBookmarkAnnotation(): BookmarkAnnotation {
+    fun offset(key: String) = get(key)?.takeUnless { it.isJsonNull }?.let {
+        require(it.isJsonPrimitive && it.asJsonPrimitive.isNumber) { "Expected a number for $key." }
+        requireNotNull(it.asString.toIntOrNull()) { "Invalid annotation offset." }
+    }
+    fun optional(key: String) = get(key)?.takeUnless { it.isJsonNull }?.requireString(key)
+    val created = validTimestamp(string("createdAt")) ?: serverTimestampNow()
+    return BookmarkAnnotation(
+        bookmarkId = 0,
+        startOffset = offset("startOffset"),
+        endOffset = offset("endOffset"),
+        quote = optional("quote"),
+        prefixContext = optional("prefixContext"),
+        suffixContext = optional("suffixContext"),
+        color = optional("color")?.let(HighlightColor::valueOf),
+        note = optional("note")?.takeIf(String::isNotBlank),
+        createdAt = created,
+        updatedAt = validTimestamp(string("updatedAt")) ?: created,
+    )
 }
 
 private fun JsonElement.requireObject(field: String): JsonObject {

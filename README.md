@@ -65,6 +65,19 @@ Long-press bookmarks to select them. The selection toolbar's **More selection
 actions** menu can download or refresh offline copies, remove tags, fetch
 website details, or share the selected URLs as a list.
 
+## Highlights and notes
+
+Select text in a saved offline article and choose **Highlight** or **Note**.
+Tap a highlight to change its color, copy the passage, edit its note, or
+remove it. The **Notes & Highlights** button in the reader toolbar opens the
+list, where you can jump to a passage, add a standalone note, or share or
+copy all annotations as Markdown.
+
+Removing an offline copy clears its passage highlights and keeps standalone
+notes. Changing the bookmark URL or deleting the bookmark clears its
+annotations. JSON includes highlights and notes. A full ZIP includes both
+the annotations and the saved article.
+
 ## Back up or import your library
 
 Use **Settings → Backup and import** to move your library between devices.
@@ -105,8 +118,8 @@ the compatibility matrix, and the checks required before a stable release.
 python3 data/src/test/python/test_standalone_integrity.py
 ```
 
-Room v12 stores article word counts and reading positions and backfills word
-counts for existing offline articles. ZIP backups still use format v1.
+Room v13 stores article annotations alongside bookmarks and reading positions.
+The upgrade keeps existing offline articles. ZIP backups still use format v1.
 Restoring an offline article recalculates its word count. Reading positions
 are stored on the device.
 

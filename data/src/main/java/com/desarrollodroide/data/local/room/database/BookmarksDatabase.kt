@@ -2,6 +2,8 @@ package com.desarrollodroide.data.local.room.database
 
 import android.content.Context
 import android.util.Log
+import com.desarrollodroide.data.local.room.dao.BookmarkAnnotationsDao
+import com.desarrollodroide.data.local.room.entity.BookmarkAnnotationEntity
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
@@ -19,11 +21,12 @@ import java.util.concurrent.Executors
 import com.desarrollodroide.data.website.articleWordCount
 
 @Database(
-    entities = [BookmarkEntity::class, TagEntity::class, BookmarkHtmlEntity::class, BookmarkTagCrossRef::class],
-    version = 12
+    entities = [BookmarkEntity::class, TagEntity::class, BookmarkHtmlEntity::class, BookmarkTagCrossRef::class, BookmarkAnnotationEntity::class],
+    version = 13
 )
 abstract class BookmarksDatabase : RoomDatabase() {
 
+    abstract fun annotationsDao(): BookmarkAnnotationsDao
     abstract fun bookmarksDao(): BookmarksDao
     abstract fun tagDao(): TagDao
     abstract fun bookmarkHtmlDao(): BookmarkHtmlDao
@@ -129,6 +132,13 @@ abstract class BookmarksDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS bookmark_annotations (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, bookmarkId INTEGER NOT NULL, startOffset INTEGER, endOffset INTEGER, quote TEXT, prefixContext TEXT, suffixContext TEXT, color TEXT, note TEXT, createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL, FOREIGN KEY(bookmarkId) REFERENCES bookmarks(id) ON UPDATE NO ACTION ON DELETE CASCADE)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_bookmark_annotations_bookmarkId ON bookmark_annotations (bookmarkId)")
+            }
+        }
+
         fun create(context: Context): BookmarksDatabase {
             return Room.databaseBuilder(
                 context,
@@ -146,6 +156,7 @@ abstract class BookmarksDatabase : RoomDatabase() {
                     MIGRATION_9_10,
                     MIGRATION_10_11,
                     MIGRATION_11_12,
+                    MIGRATION_12_13,
                 )
                 .logQueriesIf(BuildConfig.DEBUG)
                 .build()

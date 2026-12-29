@@ -1,20 +1,17 @@
 package com.desarrollodroide.pagekeeper.ui.readablecontent
 
-import com.desarrollodroide.pagekeeper.extensions.openUrlInBrowser
 import com.desarrollodroide.pagekeeper.ui.components.CompactScreenHeader
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.foundation.layout.size
-import android.content.Context
-import android.graphics.Rect
-import android.view.ActionMode
-import android.view.Menu
-import android.view.MenuItem
-import android.view.MotionEvent
-import android.view.View
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.os.Build
-import android.webkit.WebResourceRequest
-import android.webkit.WebView
-import android.webkit.WebViewClient
+import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.activity.compose.BackHandler
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -39,7 +36,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -53,28 +49,25 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
-import com.desarrollodroide.data.website.prepareArticleForReading
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import com.desarrollodroide.model.Bookmark
+import com.desarrollodroide.model.BookmarkAnnotation
+import com.desarrollodroide.model.HighlightColor
+import com.desarrollodroide.data.repository.BookmarkAnnotations
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import com.desarrollodroide.pagekeeper.extensions.shareText
 
 @RequiresApi(Build.VERSION_CODES.N)
@@ -176,6 +169,48 @@ private fun StandaloneArticle(
     var controlsVisible by rememberSaveable(bookmarkId) { mutableStateOf(false) }
     var showTags by rememberSaveable(bookmarkId) { mutableStateOf(false) }
     val search = remember(contentKey) { ReaderSearch() }
+    val annotationRepository = koinInject<BookmarkAnnotations>()
+    val annotationFlow = remember(annotationRepository, bookmarkId) { annotationRepository.observe(bookmarkId) }
+    val annotations by annotationFlow.collectAsStateWithLifecycle(emptyList())
+    val navigation = remember(contentKey) { ArticleAnnotationNavigation() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    var showAnnotations by rememberSaveable(bookmarkId) { mutableStateOf(false) }
+    var highlightId by rememberSaveable(bookmarkId) { mutableStateOf<Long?>(null) }
+    var editingNote by rememberSaveable(bookmarkId) { mutableStateOf<Long?>(null) }
+    val activeHighlight = annotations.firstOrNull { it.id == highlightId }
+    val noteAnnotation = annotations.firstOrNull { it.id == editingNote }
+    val noteCardOpen = editingNote == 0L || noteAnnotation != null
+    var savingNote by remember { mutableStateOf(false) }
+
+    fun annotationAction(action: suspend () -> Unit) {
+        scope.launch {
+            try {
+                action()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                Toast.makeText(context, "Could not save annotation", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    fun copyText(text: String) {
+        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(bookmark.title, text))
+    }
+
+    fun closeNote() {
+        keyboard?.hide()
+        editingNote = null
+    }
+
+    fun changeColor(id: Long, color: HighlightColor) = annotationAction {
+        annotationRepository.update(id, bookmarkId, changeColor = color)
+        preferences.setLastHighlightColor(color)
+    }
+
+    BackHandler(enabled = noteCardOpen || activeHighlight != null) {
+        if (noteCardOpen) closeNote() else highlightId = null
+    }
 
     DisposableEffect(bookmarkId, url) {
         onDispose { viewModel.flushReadingPosition(bookmarkId, url) }
@@ -187,8 +222,14 @@ private fun StandaloneArticle(
         viewModel.updateReadingPosition(bookmarkId, url, it)
     }
     val onArticleTap: () -> Unit = {
-        controlsVisible = !controlsVisible
-        if (!controlsVisible) search.updateQuery("")
+        when {
+            noteCardOpen -> Unit
+            activeHighlight != null -> highlightId = null
+            else -> {
+                controlsVisible = !controlsVisible
+                if (!controlsVisible) search.updateQuery("")
+            }
+        }
     }
     Scaffold(
         topBar = {
@@ -207,39 +248,44 @@ private fun StandaloneArticle(
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val viewport = Modifier.padding(paddingValues).fillMaxSize()
             key(contentKey) {
-                if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q) {
-                    NativeArticleText(
-                        html, isRtl, loadedFontSize.percent, viewport,
-                        onProgress = { progress = it },
-                        savedPosition = position,
-                        onPositionChanged = onPositionChanged,
-                        onArticleTap = onArticleTap,
-                        search = search,
-                        style = style,
-                    )
-                } else {
-                    val readerHtml by produceState<String?>(null, contentKey) {
-                        value = withContext(Dispatchers.Default) { prepareArticleForReading(html, forNativeText = false) }
-                    }
-                    readerHtml?.let {
-                        ArticleWebView(
-                            html = it,
-                            contentKey = contentKey,
-                            initialPosition = position[0],
-                            isRtl = isRtl,
-                            textZoom = loadedFontSize.percent,
-                            modifier = viewport,
-                            onProgress = { progress = it },
-                            onPositionChanged = onPositionChanged,
-                            onArticleTap = onArticleTap,
-                            search = search,
-                            style = style,
-                        )
-                    }
-                }
+                NativeArticleText(
+                    html, isRtl, loadedFontSize.percent, viewport,
+                    onProgress = { progress = it },
+                    savedPosition = position,
+                    onPositionChanged = onPositionChanged,
+                    onArticleTap = onArticleTap,
+                    search = search,
+                    style = style,
+                    annotations = annotations,
+                    navigation = navigation,
+                    onHighlightTap = { id ->
+                        if (!noteCardOpen) {
+                            controlsVisible = false
+                            search.updateQuery("")
+                            highlightId = id
+                        }
+                    },
+                    onSelection = { selection, openNote ->
+                        annotationAction {
+                            val color = preferences.lastHighlightColor.first()
+                            val id = annotationRepository.create(
+                                BookmarkAnnotation(
+                                    bookmarkId = bookmarkId, startOffset = selection.start, endOffset = selection.end,
+                                    quote = selection.quote, prefixContext = selection.prefix,
+                                    suffixContext = selection.suffix, color = color,
+                                ),
+                                url, html,
+                            )
+                            controlsVisible = false
+                            search.updateQuery("")
+                            highlightId = id
+                            if (openNote) editingNote = id
+                        }
+                    },
+                )
             }
             ReaderControls(
-                visible = controlsVisible,
+                visible = controlsVisible && activeHighlight == null && !noteCardOpen && !showAnnotations,
                 bookmark = bookmark,
                 progress = { progress },
                 fontSize = loadedFontSize,
@@ -252,10 +298,103 @@ private fun StandaloneArticle(
                 onBack = onBack,
                 onShare = { context.shareText(url) },
                 onOpenOriginal = { openOriginal(url) },
+                annotationCount = annotations.size,
+                onAnnotations = {
+                    search.updateQuery("")
+                    showAnnotations = true
+                },
                 modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding()
                     .padding(horizontal = 8.dp, vertical = 10.dp),
             )
+            if (activeHighlight != null && !noteCardOpen) {
+                HighlightPill(
+                    annotation = activeHighlight,
+                    articleSurface = articleColors.surface,
+                    background = style.background,
+                    onColor = { changeColor(activeHighlight.id, it) },
+                    onEdit = { editingNote = activeHighlight.id },
+                    onCopy = { copyText(activeHighlight.quote.orEmpty()) },
+                    onRemove = {
+                        annotationAction {
+                            annotationRepository.delete(activeHighlight.id, bookmarkId)
+                            highlightId = null
+                        }
+                    },
+                    modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 10.dp),
+                )
+            }
+            AnimatedVisibility(
+                visible = noteCardOpen,
+                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding(),
+                enter = fadeIn() + slideInVertically { it / 2 },
+                exit = fadeOut() + slideOutVertically { it / 2 },
+            ) {
+                AnnotationNoteCard(
+                    annotation = noteAnnotation,
+                    articleSurface = articleColors.surface,
+                    background = style.background,
+                    maxHeight = (maxHeight * 0.62f).coerceIn(180.dp, 420.dp),
+                    onColor = { color -> noteAnnotation?.let { changeColor(it.id, color) } },
+                    saving = savingNote,
+                    onSave = { note ->
+                        if (!savingNote) {
+                            savingNote = true
+                            annotationAction {
+                                try {
+                                    if (noteAnnotation == null) {
+                                        annotationRepository.create(BookmarkAnnotation(bookmarkId = bookmarkId, note = note), url, html)
+                                    } else annotationRepository.update(noteAnnotation.id, bookmarkId, note = note)
+                                    closeNote()
+                                } finally {
+                                    savingNote = false
+                                }
+                            }
+                        }
+                    },
+                    onRemoveNote = {
+                        noteAnnotation?.let { existing ->
+                            annotationAction {
+                                if (existing.isHighlight) annotationRepository.update(existing.id, bookmarkId, note = null)
+                                else annotationRepository.delete(existing.id, bookmarkId)
+                                closeNote()
+                            }
+                        }
+                    },
+                    onClose = ::closeNote,
+                )
+            }
         }
+    }
+
+    if (showAnnotations) {
+        ArticleAnnotationsSheet(
+            annotations = annotations,
+            articleSurface = articleColors.surface,
+            background = style.background,
+            onClose = { showAnnotations = false },
+            onNewNote = {
+                showAnnotations = false
+                highlightId = null
+                editingNote = 0L
+            },
+            onShare = { context.shareText(annotationMarkdown(bookmark.title, url, annotations)) },
+            onCopy = { copyText(annotationMarkdown(bookmark.title, url, annotations)) },
+            onJump = { id ->
+                if (navigation.jump?.invoke(id) == true) {
+                    showAnnotations = false
+                    controlsVisible = false
+                    highlightId = id
+                } else {
+                    Toast.makeText(context, "This passage is no longer in the saved article", Toast.LENGTH_SHORT).show()
+                }
+            },
+            onEdit = { id ->
+                showAnnotations = false
+                highlightId = annotations.firstOrNull { it.id == id && it.isHighlight }?.id
+                editingNote = id
+            },
+            onDelete = { id -> annotationAction { annotationRepository.delete(id, bookmarkId) } },
+        )
     }
 
     if (showTags) {
@@ -271,309 +410,3 @@ private fun StandaloneArticle(
         )
     }
 }
-
-@Composable
-private fun ArticleWebView(
-    html: String,
-    isRtl: Boolean,
-    textZoom: Int,
-    modifier: Modifier = Modifier,
-    onProgress: ((Float) -> Unit)? = null,
-    contentKey: Any = remember(html) { Any() },
-    initialPosition: Float = 0f,
-    search: ReaderSearch,
-    onArticleTap: () -> Unit,
-    onPositionChanged: (Float) -> Unit,
-    style: ReaderStyle,
-) {
-    val colors = ReaderColors(style.background.readerColors(MaterialTheme.colorScheme))
-    val reportProgress by rememberUpdatedState(onProgress)
-    val reportPosition by rememberUpdatedState(onPositionChanged)
-    val articleTap by rememberUpdatedState(onArticleTap)
-    val documentKey = ReaderDocumentKey(contentKey, colors, isRtl, style)
-    AndroidView(
-        modifier = modifier.fillMaxWidth().clipToBounds(),
-        factory = { context ->
-            ReaderWebView(context).apply {
-                onProgressChanged = { reportProgress?.invoke(it) }
-                this.onPositionChanged = { reportPosition(it) }
-                this.onArticleTap = { articleTap() }
-                setFindListener { active, count, done ->
-                    if (done && findQuery == search.query) search.report(active, count)
-                }
-                search.move = { forward -> findNext(forward) }
-                webViewClient = object : WebViewClient() {
-                    override fun onPageFinished(view: WebView, url: String?) {
-                        finishArticleLoad()
-                    }
-
-                    override fun shouldOverrideUrlLoading(
-                        view: WebView?,
-                        request: WebResourceRequest?
-                    ): Boolean {
-                        request?.url?.let { url ->
-                            if (url.scheme !in listOf("https", "http")) return true
-                            context.openUrlInBrowser(url.toString())
-                            return true
-                        }
-                        return false
-                    }
-                }
-                // Offline HTML needs no scripting, network, local files or content providers.
-                settings.javaScriptEnabled = false
-                settings.allowFileAccess = false
-                settings.allowContentAccess = false
-                settings.blockNetworkLoads = true
-            }
-        },
-        onRelease = { webView ->
-            search.move = null
-            webView.setFindListener(null)
-            webView.onProgressChanged = null
-            webView.onPositionChanged = null
-            webView.onArticleTap = null
-            webView.documentKey = null
-            webView.webViewClient = WebViewClient()
-            webView.stopLoading()
-            webView.destroy()
-        },
-        update = { webView ->
-            webView.setBackgroundColor(colors.surface.toArgb())
-            webView.setReaderZoom(textZoom)
-            if (webView.documentKey != documentKey) webView.loadArticle(documentKey, html, initialPosition)
-            webView.updateFindQuery(search.query)
-        },
-    )
-}
-
-private class ReaderWebView(context: Context) : WebView(context) {
-    var onProgressChanged: ((Float) -> Unit)? = null
-    var documentKey: ReaderDocumentKey? = null
-    var onPositionChanged: ((Float) -> Unit)? = null
-    var onArticleTap: (() -> Unit)? = null
-    private val tap = ArticleTap(context)
-    private var selectionActive = false
-    private var articleLoaded = false
-    private var reflowing = false
-    var findQuery = ""
-        private set
-    private var restorePosition: Float? = null
-    private var loadGeneration = 0L
-
-    fun loadArticle(key: ReaderDocumentKey, html: String, initialPosition: Float) {
-        restorePosition = when {
-            documentKey == null -> initialPosition.takeIf { it > 0f }
-            documentKey?.content !== key.content -> null
-            !articleLoaded || reflowing -> restorePosition
-            else -> {
-                val range = computeVerticalScrollRange() - computeVerticalScrollExtent()
-                if (range > 0) (scrollY.toFloat() / range).coerceIn(0f, 1f) else null
-            }
-        }
-        documentKey = key
-        articleLoaded = false
-        reflowing = false
-        loadGeneration++
-        val document = buildString(html.length + 2400) {
-            append("<!DOCTYPE html><html><head>")
-            append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">")
-            append("<style>")
-            append(readerCss(key.colors, key.isRtl, key.style))
-            append("</style></head><body>")
-            append(html)
-            append("</body></html>")
-        }
-        loadDataWithBaseURL(null, document, "text/html", "UTF-8", null)
-    }
-
-    fun finishArticleLoad() {
-        val generation = loadGeneration
-        postVisualStateCallback(generation, object : VisualStateCallback() {
-            override fun onComplete(requestId: Long) {
-                if (requestId != loadGeneration || documentKey == null || articleLoaded) return
-                restorePosition?.let { position ->
-                    val range = (computeVerticalScrollRange() - computeVerticalScrollExtent()).coerceAtLeast(0)
-                    scrollTo(0, (range * position).toInt())
-                }
-                restorePosition = null
-                articleLoaded = true
-                findArticleText()
-                reportProgress()
-            }
-        })
-    }
-
-    override fun onScrollChanged(x: Int, y: Int, oldX: Int, oldY: Int) {
-        super.onScrollChanged(x, y, oldX, oldY)
-        reportProgress()
-        val range = computeVerticalScrollRange() - computeVerticalScrollExtent()
-        if (articleLoaded && !reflowing && range > 0) {
-            onPositionChanged?.invoke((y.toFloat() / range).coerceIn(0f, 1f))
-        }
-    }
-
-    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
-        super.onLayout(changed, left, top, right, bottom)
-        reportProgress()
-    }
-
-    private fun reportProgress() {
-        if (articleLoaded && !reflowing && contentHeight > 0 && height > 0) {
-            onProgressChanged?.invoke(articleProgress(
-                offset = computeVerticalScrollOffset(),
-                scrollRange = computeVerticalScrollRange() - computeVerticalScrollExtent(),
-                barWidth = width,
-            ))
-        }
-    }
-
-    fun updateFindQuery(query: String) {
-        if (query == findQuery) return
-        findQuery = query
-        if (articleLoaded) findArticleText()
-    }
-
-    private fun findArticleText() {
-        clearMatches()
-        if (findQuery.isNotBlank()) findAllAsync(findQuery)
-    }
-
-    fun setReaderZoom(percent: Int) {
-        if (settings.textZoom == percent) return
-        if (!articleLoaded) {
-            settings.textZoom = percent
-            return
-        }
-        val range = computeVerticalScrollRange() - computeVerticalScrollExtent()
-        if (!reflowing) {
-            restorePosition = if (range > 0) (scrollY.toFloat() / range).coerceIn(0f, 1f) else 0f
-        }
-        reflowing = true
-        settings.textZoom = percent
-        val generation = ++loadGeneration
-        postVisualStateCallback(generation, object : VisualStateCallback() {
-            override fun onComplete(requestId: Long) {
-                if (requestId != loadGeneration || !articleLoaded) return
-                val newRange = (computeVerticalScrollRange() - computeVerticalScrollExtent()).coerceAtLeast(0)
-                scrollTo(0, (newRange * (restorePosition ?: 0f)).toInt())
-                reflowing = false
-                restorePosition = null
-                reportProgress()
-            }
-        })
-    }
-
-    override fun onTouchEvent(event: MotionEvent): Boolean {
-        val tapped = tap.accept(event, selectionActive)
-        val handled = super.onTouchEvent(event)
-        if (tapped && !selectionActive &&
-            hitTestResult.type !in listOf(HitTestResult.SRC_ANCHOR_TYPE, HitTestResult.SRC_IMAGE_ANCHOR_TYPE, HitTestResult.ANCHOR_TYPE)
-        ) {
-            performClick()
-        }
-        return handled
-    }
-
-    override fun performClick(): Boolean {
-        super.performClick()
-        val action = onArticleTap ?: return false
-        action()
-        return true
-    }
-
-    override fun startActionMode(callback: ActionMode.Callback, type: Int): ActionMode? =
-        super.startActionMode(object : ActionMode.Callback2() {
-            override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean =
-                callback.onCreateActionMode(mode, menu).also { selectionActive = it }
-
-            override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean =
-                callback.onPrepareActionMode(mode, menu)
-
-            override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean =
-                callback.onActionItemClicked(mode, item)
-
-            override fun onDestroyActionMode(mode: ActionMode) {
-                selectionActive = false
-                callback.onDestroyActionMode(mode)
-            }
-
-            override fun onGetContentRect(mode: ActionMode, view: View, outRect: Rect) {
-                if (callback is ActionMode.Callback2) callback.onGetContentRect(mode, view, outRect)
-                else super.onGetContentRect(mode, view, outRect)
-            }
-        }, type)
-
-}
-
-private data class ReaderDocumentKey(
-    val content: Any,
-    val colors: ReaderColors,
-    val isRtl: Boolean,
-    val style: ReaderStyle,
-)
-
-private data class ReaderColors(
-    val surface: Color,
-    val onSurface: Color,
-    val primary: Color,
-    val onSurfaceVariant: Color,
-    val tertiaryContainer: Color,
-    val onTertiaryContainer: Color,
-    val surfaceContainerHigh: Color,
-    val outlineVariant: Color,
-) {
-    constructor(colors: ColorScheme) : this(
-        colors.surface, colors.onSurface, colors.primary, colors.onSurfaceVariant,
-        colors.tertiaryContainer, colors.onTertiaryContainer, colors.surfaceContainerHigh, colors.outlineVariant,
-    )
-}
-
-private fun readerCss(colors: ReaderColors, isRtl: Boolean, style: ReaderStyle): String = """
-    html, body { margin: 0; padding: 0; }
-    body {
-        background: ${colors.surface.hex()};
-        color: ${colors.onSurface.hex()};
-        font-family: ${style.typeface.cssStack};
-        font-size: 18px;
-            box-sizing: border-box;
-            max-width: 46rem;
-            margin-inline: auto;
-            padding: 12px ${style.sideMargin}px;
-            line-height: ${style.lineHeight};
-        direction: ${if (isRtl) "rtl" else "ltr"};
-        text-align: ${if (isRtl) "right" else "left"};
-        overflow-wrap: break-word;
-    }
-    a { color: ${colors.primary.hex()}; text-decoration-thickness: 2px; }
-    img, video { max-width: 100%; height: auto; }
-    figure { margin: 24px 0; }
-    figcaption { font-family: sans-serif; font-size: 14px; color: ${colors.onSurfaceVariant.hex()}; }
-        main, article, section { display: block; }
-        img { display: ${if (style.showImages) "block" else "none"}; margin: 0.8em auto; }
-        p { margin: 0 0 ${style.paragraphGap}em; }
-        h1, h2, h3, h4, h5, h6 { font-weight: 700; line-height: 1.25; margin: 1em 0 0.35em; }
-        h1, h2, h3, h4, h5 { letter-spacing: -0.01em; }
-        h1 { font-size: 1.5em; }
-        h2 { font-size: 1.35em; }
-        h3, h4, h5, h6 { font-size: 1.15em; }
-    blockquote {
-        margin: 24px 0;
-        padding: 16px 20px;
-        border-radius: 24px;
-        background: ${colors.tertiaryContainer.hex()};
-        color: ${colors.onTertiaryContainer.hex()};
-        font-family: sans-serif;
-        font-weight: 700;
-        line-height: 1.45;
-    }
-    code, pre {
-        font-family: monospace;
-        background: ${colors.surfaceContainerHigh.hex()};
-        border-radius: 8px;
-    }
-    code { padding: 2px 6px; }
-    pre { padding: 16px; border-radius: 16px; overflow-x: auto; }
-    hr { border: 0; height: 2px; background: ${colors.outlineVariant.hex()}; margin: 32px 0; }
-""".trimIndent()
-
-private fun Color.hex(): String = String.format("#%06X", 0xFFFFFF and toArgb())

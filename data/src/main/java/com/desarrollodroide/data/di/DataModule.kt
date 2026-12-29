@@ -18,6 +18,7 @@ import com.desarrollodroide.data.repository.ErrorHandlerImpl
 import com.desarrollodroide.data.repository.SettingsRepository
 import com.desarrollodroide.data.repository.SettingsRepositoryImpl
 import com.desarrollodroide.data.repository.LocalBookmarkLibrary
+import com.desarrollodroide.data.repository.BookmarkAnnotations
 import org.koin.android.ext.koin.androidContext
 import org.koin.dsl.module
 
@@ -43,6 +44,7 @@ fun dataModule() = module {
 
     single { WorkManager.getInstance(get<Context>()) }
     single { ErrorHandlerImpl() as ErrorHandler }
+    single { BookmarkAnnotations(get()) }
 
     single { BookmarkThumbnails(androidContext().filesDir, androidContext().cacheDir) }
     single { WebsiteMetadataQueue(workManager = get()) }
