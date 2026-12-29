@@ -1,5 +1,7 @@
 package com.desarrollodroide.pagekeeper.ui.feed
 
+import com.desarrollodroide.pagekeeper.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -92,7 +94,7 @@ fun CategoriesView(
                 .padding(horizontal = 16.dp),
         ) {
             Text(
-                text = "Filter by tag",
+                text = stringResource(R.string.tag_filter),
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Black,
                 modifier = Modifier.padding(start = 4.dp, bottom = 16.dp),

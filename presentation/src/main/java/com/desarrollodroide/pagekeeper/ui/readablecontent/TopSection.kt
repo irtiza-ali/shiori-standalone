@@ -1,6 +1,5 @@
 package com.desarrollodroide.pagekeeper.ui.readablecontent
 
-import com.desarrollodroide.pagekeeper.BuildConfig
 import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.layout.Arrangement
@@ -102,19 +101,15 @@ fun TopSection(
                     OriginalButton(onClick = onClick)
                 }
             }
-            Spacer(modifier = Modifier.height(if (BuildConfig.STANDALONE) 8.dp else 16.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = title,
-                style = when {
-                    BuildConfig.STANDALONE -> MaterialTheme.typography.headlineSmall
-                    onClose != null -> MaterialTheme.typography.headlineMedium
-                    else -> MaterialTheme.typography.displaySmall
-                },
+                style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Black,
                 letterSpacing = (-1).sp,
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            Spacer(modifier = Modifier.height(if (BuildConfig.STANDALONE) 8.dp else 20.dp))
+            Spacer(modifier = Modifier.height(8.dp))
         }
     }
 }

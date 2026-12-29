@@ -64,8 +64,7 @@ class CardHeightTest {
         onClickShare = { },
         onClickCategory = { },
         onClickBookmark = { },
-        onClickEpub = { },
-        onClickSync = { },
+        onFetchDetails = { },
         onToggleSelection = { },
     )
 
@@ -88,8 +87,6 @@ class CardHeightTest {
                         ) {
                             BookmarkItem(
                                 getBookmark = { bookmark },
-                                serverURL = "http://test",
-                                token = "",
                                 viewType = BookmarkViewType.FULL,
                                 actions = noActions,
                             )
@@ -134,8 +131,6 @@ class CardHeightTest {
                 androidx.compose.foundation.layout.Box(modifier = Modifier.requiredWidth(400.dp)) {
                     BookmarkItem(
                         getBookmark = { withImage },
-                        serverURL = "http://test",
-                        token = "",
                         viewType = BookmarkViewType.FULL,
                         actions = noActions,
                     )
@@ -175,8 +170,6 @@ class CardHeightTest {
                         ) {
                             BookmarkItem(
                                 getBookmark = { bookmark },
-                                serverURL = "http://test",
-                                token = "",
                                 viewType = BookmarkViewType.FULL,
                                 actions = noActions,
                             )

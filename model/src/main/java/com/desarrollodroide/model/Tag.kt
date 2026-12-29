@@ -4,7 +4,7 @@ package com.desarrollodroide.model
 data class Tag (
     val id: Int,
     val name: String,
-    var selected: Boolean,
+    val selected: Boolean,
     val nBookmarks: Int
 ){
     constructor(

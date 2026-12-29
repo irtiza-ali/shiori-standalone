@@ -10,8 +10,10 @@ import java.util.Date
 import java.util.Locale
 
 class CrashHandlerImpl(
-    private val settingsPreferenceDataSource: SettingsPreferenceDataSource,
+    private val saveCrashLog: suspend (String) -> Unit,
 ) : Thread.UncaughtExceptionHandler, CrashHandler {
+
+    constructor(preferences: SettingsPreferenceDataSource) : this({ preferences.setLastCrashLog(it) })
 
     private val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
 
@@ -38,7 +40,7 @@ class CrashHandlerImpl(
             // left to another thread was usually lost. Not for ever, or a stuck disk would freeze the
             // app instead of closing it.
             runBlocking(Dispatchers.IO) {
-                withTimeout(SAVE_TIMEOUT_MS) { settingsPreferenceDataSource.setLastCrashLog(crashLog) }
+                withTimeout(SAVE_TIMEOUT_MS) { saveCrashLog(crashLog) }
             }
         } catch (e: Throwable) {
             // Whatever happens here, the crash itself has to go on to the previous handler.

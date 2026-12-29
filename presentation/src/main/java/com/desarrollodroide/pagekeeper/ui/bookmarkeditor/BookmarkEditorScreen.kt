@@ -5,7 +5,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
-import com.desarrollodroide.pagekeeper.BuildConfig
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material3.ScaffoldDefaults
@@ -42,18 +41,8 @@ fun BookmarkEditorScreen(
     var currentExcerpt by rememberSaveable { mutableStateOf(bookmark.excerpt) }
 
     // No need to update values in settings
-    var localCreateEbook by rememberSaveable { mutableStateOf(bookmarkViewModel.createEbook) }
-    var localCreateArchive by rememberSaveable { mutableStateOf(bookmarkViewModel.createArchive) }
     val assignedTags: MutableState<List<Tag>> =
         rememberSaveable(stateSaver = TagListSaver) { mutableStateOf(bookmark.tags) }
-    var localMakeArchivePublic by rememberSaveable {
-        mutableStateOf(
-            when (bookmarkEditorType) {
-                BookmarkEditorType.ADD, BookmarkEditorType.ADD_MANUALLY -> bookmarkViewModel.makeArchivePublic
-                BookmarkEditorType.EDIT -> bookmark.public == 1
-            }
-        )
-    }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var saving by remember { mutableStateOf(false) }
@@ -79,9 +68,6 @@ fun BookmarkEditorScreen(
                             url = normalizeBookmarkUrl(currentUrl),
                             title = currentTitle.trim(),
                             tags = assignedTags.value,
-                            createArchive = localCreateArchive,
-                            makeArchivePublic = localMakeArchivePublic,
-                            createEbook = localCreateEbook
                         )
                     }
                     BookmarkEditorType.EDIT -> {
@@ -91,13 +77,10 @@ fun BookmarkEditorScreen(
                         }
                         bookmarkViewModel.editBookmark(
                             bookmark = bookmark.copy(
-                                url = if (BuildConfig.STANDALONE) normalizeBookmarkUrl(currentUrl) else bookmark.url,
+                                url = normalizeBookmarkUrl(currentUrl),
                                 title = currentTitle.trim(),
                                 excerpt = currentExcerpt.trim(),
                                 tags = assignedTags.value,
-                                createEbook = bookmark.hasEbook,
-                                createArchive = bookmark.hasArchive,
-                                public = if (localMakeArchivePublic) 1 else 0,
                             ),
                             editedFields = editedFields,
                         )
@@ -114,12 +97,6 @@ fun BookmarkEditorScreen(
             }
         },
         onBackClick = onBack,
-        createArchive = localCreateArchive,
-        makeArchivePublic = localMakeArchivePublic,
-        onMakeArchivePublicChanged = { localMakeArchivePublic = it },
-        createEbook = localCreateEbook,
-        onCreateEbookChanged = { localCreateEbook = it },
-        onCreateArchiveChanged = { localCreateArchive = it },
         onUrlChange = { currentUrl = it },
         bookmarkTitle = currentTitle,
         onBookmarkTitleChange = { currentTitle = it },
@@ -128,5 +105,4 @@ fun BookmarkEditorScreen(
         titleRequired = bookmark.title.isNotBlank(),
     )
 }
-
 

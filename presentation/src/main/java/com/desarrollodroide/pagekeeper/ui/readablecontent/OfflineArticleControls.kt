@@ -1,13 +1,19 @@
 package com.desarrollodroide.pagekeeper.ui.readablecontent
 
+import com.desarrollodroide.pagekeeper.ui.components.DialogTone
+import com.desarrollodroide.pagekeeper.ui.components.DialogDismissButton
+import com.desarrollodroide.pagekeeper.ui.components.DialogConfirmButton
+import com.desarrollodroide.pagekeeper.ui.components.ShioriAlertDialog
+import com.desarrollodroide.pagekeeper.R
+import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,9 +44,9 @@ internal fun OfflineArticleDialog(
     val article by remember(articles, bookmark.id) { articles.observe(bookmark.id) }
         .collectAsStateWithLifecycle(initialValue = null)
 
-    AlertDialog(
+    ShioriAlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Offline article") },
+        title = stringResource(R.string.offline_article),
         text = {
             article?.let {
                 OfflineArticleControls(
@@ -51,13 +57,14 @@ internal fun OfflineArticleDialog(
                 )
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
+        confirmButton = { DialogConfirmButton(stringResource(R.string.action_done), onDismiss) },
         dismissButton = {
-            TextButton(onClick = { context.openUrlInBrowser(bookmark.url) }) { Text("Open original") }
+            DialogDismissButton(stringResource(R.string.offline_open_original)) { context.openUrlInBrowser(bookmark.url) }
         },
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun OfflineArticleControls(
     article: OfflineArticleState,
@@ -73,30 +80,44 @@ internal fun OfflineArticleControls(
     Column(modifier = modifier) {
         Text(
             text = when {
-                queued -> "Waiting for internet to download this article."
-                downloading -> "Downloading article…"
-                failed && saved -> "Could not refresh the article. The saved copy is still available."
-                failed -> "Could not download a readable article. You can try again or open the original."
-                saved -> "Available offline"
-                !article.canDownload -> "Offline downloads are available for public HTTPS pages."
-                else -> "Download a copy to read this article offline."
+                queued -> stringResource(R.string.offline_download_queued)
+                downloading -> stringResource(R.string.offline_download_running)
+                failed && saved -> stringResource(R.string.offline_refresh_failed)
+                failed -> stringResource(R.string.offline_download_failed)
+                saved -> stringResource(R.string.offline_available)
+                !article.canDownload -> stringResource(R.string.offline_download_unsupported)
+                else -> stringResource(R.string.offline_download_prompt)
             },
             style = MaterialTheme.typography.bodyMedium,
         )
-        Row {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (article.canDownload && !queued && !downloading) Button(onClick = onDownload) {
-                Text(if (failed) "Retry download" else if (saved) "Refresh copy" else "Download article")
+                Text(stringResource(when {
+                    failed -> R.string.offline_download_retry
+                    saved -> R.string.offline_refresh_action
+                    else -> R.string.offline_download_action
+                }))
             }
-            if (saved && onRemove != null) TextButton(onClick = { confirming = true }) { Text("Remove copy") }
+            if (saved && onRemove != null) {
+                DialogDismissButton(stringResource(R.string.offline_remove_action)) { confirming = true }
+            }
         }
     }
-    if (confirming && onRemove != null) AlertDialog(
+    if (confirming && onRemove != null) ShioriAlertDialog(
         onDismissRequest = { confirming = false },
-        title = { Text("Remove the offline copy?") },
-        text = { Text("The bookmark will stay in your library.") },
+        title = stringResource(R.string.offline_remove_title),
+        tone = DialogTone.Danger,
+        text = { Text(stringResource(R.string.offline_remove_detail)) },
         confirmButton = {
-            TextButton(onClick = { confirming = false; onRemove() }) { Text("Remove") }
+            DialogConfirmButton(
+                text = stringResource(R.string.action_remove),
+                destructive = true,
+                onClick = {
+                    confirming = false
+                    onRemove()
+                },
+            )
         },
-        dismissButton = { TextButton(onClick = { confirming = false }) { Text("Cancel") } },
+        dismissButton = { DialogDismissButton(stringResource(R.string.action_cancel)) { confirming = false } },
     )
 }

@@ -21,10 +21,10 @@ class FeedErrorDialogTest {
 
     private var error by mutableStateOf<String?>(null)
 
-    private fun host(onSessionExpired: () -> Unit = {}) {
+    private fun host() {
         rule.setContent {
             ShioriTheme {
-                FeedErrorDialog(error = error, onAccept = { error = null }, onSessionExpired = onSessionExpired)
+                FeedErrorDialog(error = error, onAccept = { error = null })
             }
         }
     }

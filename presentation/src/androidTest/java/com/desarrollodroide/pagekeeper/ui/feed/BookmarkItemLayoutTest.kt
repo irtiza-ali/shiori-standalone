@@ -36,14 +36,12 @@ class BookmarkItemLayoutTest {
         onClickShare = {},
         onClickCategory = {},
         onClickBookmark = {},
-        onClickEpub = {},
-        onClickSync = {},
+        onFetchDetails = {},
     )
 
-    private fun bookmark(hasEbook: Boolean, id: Int) = Bookmark.mock().copy(
+    private fun bookmark(id: Int) = Bookmark.mock().copy(
         id = id,
         title = "A bookmark title",
-        hasEbook = hasEbook,
     )
 
     @Test
@@ -53,9 +51,7 @@ class BookmarkItemLayoutTest {
                 LazyColumn(modifier = Modifier.fillMaxSize()) {
                     items(3) { index ->
                         BookmarkItem(
-                            getBookmark = { bookmark(hasEbook = index % 2 == 0, id = 100 + index) },
-                            serverURL = "",
-                            token = "",
+                            getBookmark = { bookmark(id = 100 + index) },
                             actions = noopActions,
                             viewType = BookmarkViewType.FULL,
                         )
@@ -75,9 +71,7 @@ class BookmarkItemLayoutTest {
                 LazyColumn(modifier = Modifier.width(280.dp)) {
                     items(1) {
                         BookmarkItem(
-                            getBookmark = { bookmark(hasEbook = true, id = 1) },
-                            serverURL = "",
-                            token = "",
+                            getBookmark = { bookmark(id = 1) },
                             actions = noopActions,
                             viewType = BookmarkViewType.FULL,
                         )

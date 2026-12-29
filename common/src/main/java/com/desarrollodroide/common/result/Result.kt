@@ -25,7 +25,6 @@ sealed class Result<out T>(
      * - IOError: For input/output operation failures.
      * - HttpError: For HTTP request failures, with status code and optional message.
      * - Unknown: For undetermined errors.
-     * - SessionExpired: Specifically for session expiration errors.
      */
     sealed class ErrorType(
         val throwable: Throwable? = null,
@@ -36,6 +35,5 @@ sealed class Result<out T>(
         class IOError(throwable: Throwable? = null) : ErrorType(throwable)
         class HttpError(throwable: Throwable? = null, statusCode: Int, message: String? = null) : ErrorType(throwable, statusCode, message)
         class Unknown(throwable: Throwable? = null) : ErrorType(throwable)
-        class SessionExpired(throwable: Throwable? = null, message: String? = null) : ErrorType(throwable, message = message)
     }
 }

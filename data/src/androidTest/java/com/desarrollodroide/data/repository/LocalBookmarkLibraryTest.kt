@@ -4,7 +4,11 @@ import androidx.room.Room
 import androidx.test.platform.app.InstrumentationRegistry
 import com.desarrollodroide.data.local.room.database.BookmarksDatabase
 import com.desarrollodroide.data.mapper.toDomainModel
+import com.desarrollodroide.data.website.BookmarkThumbnails
 import com.desarrollodroide.data.website.storeArticle
+import java.io.File
+import java.net.URI
+import java.util.Base64
 import com.desarrollodroide.model.Bookmark
 import com.desarrollodroide.model.Tag
 import kotlinx.coroutines.async
@@ -18,6 +22,63 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LocalBookmarkLibraryTest {
+    @Test
+    fun migratesOldThumbnailsAndRemovesThemAfterEditOrDeletion() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val cache = java.nio.file.Files.createTempDirectory(context.cacheDir.toPath(), "thumbnail-cache").toFile()
+        val files = java.nio.file.Files.createTempDirectory(context.filesDir.toPath(), "thumbnail-files").toFile()
+        val images = BookmarkThumbnails(files, cache)
+        val db = Room.inMemoryDatabaseBuilder(context, BookmarksDatabase::class.java).build()
+        try {
+            val png = Base64.getDecoder().decode(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jC6sAAAAASUVORK5CYII=",
+            )
+            val legacy = File(cache, "website-old.img").apply { writeBytes(png) }
+            val library = LocalBookmarkLibrary(db, ErrorHandlerImpl(), thumbnails = images)
+            val bookmarks = db.bookmarksDao()
+            val bookmark = Bookmark.mock().copy(
+                url = "https://example.com/older", imageURL = legacy.toURI().toString(), tags = emptyList(),
+            )
+            library.add(bookmark)
+            images.migrateLegacyImages(bookmarks)
+            cache.deleteRecursively()
+            val migrated = bookmarks.getAll().first().single()
+            val newImage = File(URI(migrated.imageURL))
+            assertEquals(files.canonicalFile, newImage.canonicalFile.parentFile)
+            assertTrue(png.contentEquals(newImage.readBytes()))
+            library.edit(migrated.toDomainModel().copy(url = "https://example.com/edited"))
+            assertTrue(!newImage.exists())
+            val stored = images.write(png)
+            library.add(bookmark.copy(url = "https://example.com/with-photo", imageURL = stored))
+            val saved = bookmarks.getAll().first().single { it.imageURL == stored }
+            library.delete(saved.id)
+            assertTrue(!File(URI(stored)).exists())
+        } finally {
+            db.close()
+            cache.deleteRecursively()
+            files.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun matchesLiteralSearchCharactersAndDeduplicatesFtpHosts() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = Room.inMemoryDatabaseBuilder(context, BookmarksDatabase::class.java).build()
+        try {
+            val library = LocalBookmarkLibrary(db, ErrorHandlerImpl())
+            val bookmark = Bookmark.mock().copy(url = "FTP://EXAMPLE.COM:21/a#one", title = "50%_off", tags = emptyList())
+            library.add(bookmark)
+            library.add(bookmark.copy(url = "https://example.com/plain", title = "Sales"))
+            val dao = db.bookmarksDao()
+            assertEquals(1, dao.countShown("%", emptyList(), false, false, null).first())
+            assertEquals(1, dao.countShown("_", emptyList(), false, false, null).first())
+            val failure = runCatching { library.add(bookmark.copy(url = "ftp://example.com/a#two")) }
+            assertTrue(failure.exceptionOrNull() is DuplicateBookmarkException)
+        } finally {
+            db.close()
+        }
+    }
+
     @Test
     fun savedArticleSurvivesReopeningAndIsInvalidatedWhenTheUrlChanges() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -96,6 +157,36 @@ class LocalBookmarkLibraryTest {
     }
 
     @Test
+    fun bulkTagAndDeleteKeepUnselectedBookmarksAndRemoveSavedArticles() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = Room.inMemoryDatabaseBuilder(context, BookmarksDatabase::class.java).build()
+        try {
+            val library = LocalBookmarkLibrary(db, ErrorHandlerImpl())
+            val bookmarks = db.bookmarksDao()
+            for (index in 1..3) {
+                library.add(Bookmark.mock().copy(url = "https://example.com/$index", tags = emptyList()))
+            }
+            val ids = bookmarks.getAll().first().map { it.id }.sorted()
+            val selected = ids.take(2)
+            library.tagBookmarks(selected, listOf("Reading", "reading"))
+            val tag = library.getLocalTags().first().single()
+            assertEquals(2, tag.nBookmarks)
+            for (id in selected) {
+                val url = requireNotNull(bookmarks.getBookmarkById(id)).url
+                bookmarks.setArticleRequest(id, url, "request-$id")
+                storeArticle(db, id, "request-$id", url, "<p>Saved article</p>")
+            }
+
+            library.delete(selected + selected.first())
+            assertEquals(ids.drop(2), bookmarks.getAll().first().map { it.id })
+            assertEquals(0, db.tagDao().countBookmarksWithTag(tag.id))
+            selected.forEach { assertNull(db.bookmarkHtmlDao().getBookmarkHtml(it)) }
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
     fun concurrentSavesShareCanonicalTagsAndKeepIndependentBookmarks() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val db = Room.inMemoryDatabaseBuilder(context, BookmarksDatabase::class.java).build()
@@ -118,8 +209,8 @@ class LocalBookmarkLibraryTest {
             assertEquals(one.url, first.title)
             val tag = library.getLocalTags().first().single()
             assertEquals(2, tag.nBookmarks)
-            assertEquals(tag.id, first.tags.single().id)
-            assertEquals(tag.id, second.tags.single().id)
+            assertEquals(tag.id, bookmarks.getBookmarkWithTags(first.id)?.tags?.single()?.id)
+            assertEquals(tag.id, bookmarks.getBookmarkWithTags(second.id)?.tags?.single()?.id)
 
             library.edit(first.toDomainModel().copy(title = "Updated", tags = emptyList()))
             assertEquals("Updated", bookmarks.getBookmarkById(first.id)?.title)

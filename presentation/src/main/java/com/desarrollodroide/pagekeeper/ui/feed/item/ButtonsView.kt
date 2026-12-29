@@ -1,6 +1,5 @@
 package com.desarrollodroide.pagekeeper.ui.feed.item
 
-import com.desarrollodroide.pagekeeper.BuildConfig
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,7 +25,6 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
-import com.desarrollodroide.data.extensions.isTimestampId
 import com.desarrollodroide.pagekeeper.R
 
 /**
@@ -52,14 +50,12 @@ fun ButtonsView(
             add(CardAction("Edit", rememberVectorPainter(Icons.Outlined.Edit)) { edit(getBookmark) })
         }
         add(CardAction("Share", rememberVectorPainter(Icons.Outlined.Share)) { actions.onClickShare(getBookmark) })
-        if (!BuildConfig.STANDALONE && bookmark.hasEbook) {
-            add(CardAction("Epub", painterResource(id = R.drawable.ic_book)) { actions.onClickEpub(getBookmark) })
-        }
-        val onClickSync = actions.onClickSync
-        if (onClickSync != null && (BuildConfig.STANDALONE || !bookmark.id.isTimestampId())) {
-            val label = if (BuildConfig.STANDALONE) "Fetch website details" else "Update"
-            val icon = if (BuildConfig.STANDALONE) Icons.Outlined.CloudDownload else Icons.Outlined.CloudUpload
-            add(CardAction(label, rememberVectorPainter(icon)) { onClickSync(getBookmark) })
+
+        val onFetchDetails = actions.onFetchDetails
+        if (onFetchDetails != null) {
+            val label = "Fetch website details"
+            val icon = Icons.Outlined.CloudDownload
+            add(CardAction(label, rememberVectorPainter(icon)) { onFetchDetails(getBookmark) })
         }
         actions.onClickDelete?.let { delete ->
             add(

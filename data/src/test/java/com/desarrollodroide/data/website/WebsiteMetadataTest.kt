@@ -25,6 +25,63 @@ import kotlin.test.assertTrue
 
 class WebsiteMetadataTest {
     @Test
+    fun `social metadata accepts alternate markup and prefers usable large icons`() {
+        val page = org.jsoup.Jsoup.parse(
+            """
+            <title>Fallback</title>
+            <meta name="OG:TITLE" content="   A
+                useful   title ">
+            <meta property="TWITTER:DESCRIPTION" content="Description   with spacing">
+            <meta property="og:image" content="http://example.com/insecure.png">
+            <meta name="OG:IMAGE:SECURE_URL" content="/cover.png">
+            <link rel="icon" type="image/svg+xml" href="/icon.svg">
+            <link rel="shortcut icon" sizes="16x16" href="/tiny.ico">
+            <link rel="ICON" sizes="32x32" href="/small.png">
+            <link rel="APPLE-TOUCH-ICON" sizes="180x180" href="/touch.png">
+            """.trimIndent(),
+            "https://example.com/story",
+        )
+        val metadata = WebsiteMetadataClient().metadata(page)
+        assertEquals("A useful title", metadata.title)
+        assertEquals("Description with spacing", metadata.description)
+        assertEquals(listOf("/cover.png", "/touch.png", "/small.png", "/tiny.ico", "/favicon.ico"),
+            metadata.images.map { it.encodedPath })
+    }
+
+    @Test
+    fun `published article accepts JSON alternate links with a charset`() = runBlocking {
+        val page = org.jsoup.Jsoup.parse(
+            """<link rel="alternate" type="Application/JSON; charset=utf-8" href="/wp-json/wp/v2/posts/42">""",
+            "https://example.com/story",
+        )
+        val client = WebsiteMetadataClient(OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            assertEquals("/wp-json/wp/v2/posts/42", request.url.encodedPath)
+            okhttp3.Response.Builder().request(request).protocol(okhttp3.Protocol.HTTP_1_1)
+                .code(200).message("OK")
+                .body("""{"content":{"rendered":"<p>Published text.</p>"}}""".toResponseBody("application/json".toMediaType()))
+                .build()
+        }.build())
+        assertEquals("Published text.", client.publishedArticle(page).body().text())
+    }
+
+    @Test
+    fun `unsupported website addresses produce a terminal error`() = runBlocking {
+        val client = WebsiteMetadataClient()
+        for (address in listOf("http://example.com/", "https://reader:password@example.com/")) {
+            assertFailsWith<UnsupportedWebsiteAddress> { client.document(address.toHttpUrl()) }
+        }
+    }
+
+    @Test
+    fun `article image bounds reject excessive edges and total pixels`() {
+        assertTrue(isSupportedArticleImageSize(6000, 6000))
+        assertFalse(isSupportedArticleImageSize(7000, 6000))
+        assertFalse(isSupportedArticleImageSize(Int.MAX_VALUE, 96))
+        assertFalse(isSupportedArticleImageSize(-1, 1200))
+    }
+
+    @Test
     fun `JSTOR Daily bookmark URLs resolve to the public HTTPS address`() {
         val path = "the-rise-and-fall-of-the-public-sandbox/"
         val expected = "https://daily.jstor.org/$path"

@@ -1,5 +1,8 @@
 """Profile the test-signed APK on a newly started, disposable Android emulator."""
+import base64
 import re
+import struct
+import zlib
 import subprocess
 import sys
 import time
@@ -43,25 +46,55 @@ def launch():
     return int(total.group(1))
 
 
-def seed(size):
+def profile_image(index):
+    width, height = 1200, 800
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    # Banded colour varies per image. Keep the fixture reproducible and within Shiori's image budget.
+    rows = bytearray()
+    for y in range(height):
+        rows.append(0)
+        rows.extend(bytes(((index * 19 + y // 16) % 256, 150, 210)) * width)
+    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+    assert len(png) <= 96 * 1024
+    encoded = base64.b64encode(png).decode("ascii")
+    return (f'<figure><img width="{width}" height="{height}" alt="Fixture image {index}" '
+            f'src="data:image/png;base64,{encoded}"><figcaption>Image {index}</figcaption></figure>')
+
+
+def profile_article():
+    image_sections = {1, 3, 5, 7, 9, 12, 72, 152}
+    sections = []
+    for section in range(1, 190):
+        sections.append(
+            f"<h3>Section {section}</h3><p>"
+            + "This paragraph tests the offline reader with the network disabled. " * 14
+            + f'<a href="https://fixture.invalid/references/{section}">Reference {section}</a></p>'
+        )
+        if section in image_sections:
+            sections.append(profile_image(section))
+    article = "".join(sections)
+    assert len(article.encode("utf-8")) <= 768 * 1024
+    return article
+
+
+def seed(size, article):
     # The emulator is disposable and the app was absent before this script installed it.
-    article = "".join(
-        f"<h3>Section {section}</h3><p>"
-        + "This paragraph tests the native reader with the network disabled. " * 14
-        + "</p>"
-        for section in range(1, 190)
-    )
+    article = article.replace("'", "''")
     sql(f"""BEGIN IMMEDIATE;
       DELETE FROM bookmark_html;
       DELETE FROM bookmarks;
       WITH RECURSIVE seq(id) AS (SELECT 1 UNION ALL SELECT id+1 FROM seq WHERE id<{size})
       INSERT INTO bookmarks (
-        id,url,title,excerpt,author,is_public,created_at,modified_date,image_url,has_content,
-        has_archive,has_ebook,tags,create_archive,create_ebook,metadataKey,articleRequestKey
+        id,url,title,excerpt,author,created_at,modified_date,image_url,has_content,
+        metadataKey,articleRequestKey,normalized_url
       ) SELECT id,'https://fixture.invalid/release/'||id,
         CASE WHEN id={size} THEN '{ARTICLE_TITLE}' ELSE 'Fixture '||id END,
-        '','',0,'2026-01-01 01:00:00','2026-01-01 01:00:00','',id={size},
-        0,0,'[]',0,0,NULL,NULL FROM seq;
+        '','','2026-01-01 01:00:00','2026-01-01 01:00:00','',id={size},
+        NULL,NULL,'https://fixture.invalid/release/'||id FROM seq;
       INSERT INTO bookmark_html VALUES({size}, 'https://fixture.invalid/release/{size}', '{article}');
       COMMIT;""")
     if sql("SELECT count(*) FROM bookmarks;") != str(size):
@@ -110,12 +143,15 @@ def main():
     shell("cmd connectivity airplane-mode enable")
     if shell("settings get global airplane_mode_on") != "1":
         raise RuntimeError("Could not enable airplane mode")
+    api = int(shell("getprop ro.build.version.sdk"))
+    print(f"Android API {api}, {'native text' if api <= 29 else 'WebView'} reader")
     print(adb("install", sys.argv[1]))
+    article = profile_article()
     launch()
     time.sleep(3)
     for size in (100, 1_000, 5_000):
         shell(f"am force-stop {PACKAGE}")
-        seed(size)
+        seed(size, article)
         launches = [launch() for _ in range(3)]
         time.sleep(2)
         print(f"{size} bookmarks: cold starts {launches} ms, PSS {profile_memory()} KiB")

@@ -1,6 +1,5 @@
 package com.desarrollodroide.pagekeeper.ui.feed
 
-import com.desarrollodroide.pagekeeper.BuildConfig
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -54,7 +53,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import com.desarrollodroide.model.PendingJob
 import com.desarrollodroide.pagekeeper.ui.theme.ShioriTheme
 
 /**
@@ -69,7 +67,6 @@ import com.desarrollodroide.pagekeeper.ui.theme.ShioriTheme
  * [scrollBehavior] slides it all away while the list is read downwards, so it stops covering the
  * cards, and brings it back on the way up.
  *
- * Sync is always here, where the app bar only showed it while something was queued: the sheet is
  * also the place to see that nothing is waiting, and a button that comes and goes moves the others
  * around under the finger.
  *
@@ -80,16 +77,14 @@ import com.desarrollodroide.pagekeeper.ui.theme.ShioriTheme
 internal fun LibraryToolbar(
     onAddClick: (() -> Unit)?,
     onTagsClick: () -> Unit,
-    onSyncClick: () -> Unit,
     onSettingsClick: () -> Unit,
-    pendingJobs: List<PendingJob>,
     modifier: Modifier = Modifier,
     scrollBehavior: FloatingToolbarScrollBehavior? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val tools: @Composable RowScope.() -> Unit = {
         ToolbarButton(icon = Icons.Outlined.Sell, description = "Tags", onClick = onTagsClick)
-        if (!BuildConfig.STANDALONE) SyncButton(pendingJobs = pendingJobs, onClick = onSyncClick)
+
         ToolbarButton(icon = Icons.Outlined.Settings, description = "Settings", onClick = onSettingsClick)
     }
     if (onAddClick == null) {
@@ -144,14 +139,13 @@ internal val LocalToolbarScrollConnection = staticCompositionLocalOf<NestedScrol
 /**
  * What can be done to the picked bookmarks, in the place the library's tools float: add tags,
  * update their cache, delete them. Labelled, unlike the library's tools, because these act on
- * several bookmarks at once and a wrong guess costs more. [onUpdate] and [onDelete] are null when the
+ * several bookmarks at once. [onDelete] is optional for reusable layouts.
  * account cannot; adding tags is open to every account.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun SelectionToolbar(
     onAddTags: () -> Unit,
-    onUpdate: (() -> Unit)?,
     onDelete: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
@@ -165,9 +159,6 @@ internal fun SelectionToolbar(
         ),
     ) {
         SelectionAction(icon = Icons.Outlined.Sell, label = "Add tags", onClick = onAddTags)
-        if (onUpdate != null) {
-            SelectionAction(icon = Icons.Outlined.CloudUpload, label = "Update", onClick = onUpdate)
-        }
         if (onDelete != null) {
             SelectionAction(
                 icon = Icons.Outlined.Delete,
@@ -202,63 +193,6 @@ private fun SelectionAction(
 }
 
 /** Opens the sync sheet. Counts what is queued, and turns while a job is actually running. */
-@Composable
-private fun SyncButton(
-    pendingJobs: List<PendingJob>,
-    onClick: () -> Unit,
-) {
-    val hasRunningJobs = pendingJobs.any { it.state.uppercase() == "RUNNING" }
-    val rotation = remember { Animatable(0f) }
-    LaunchedEffect(hasRunningJobs) {
-        if (hasRunningJobs) {
-            rotation.animateTo(
-                targetValue = 360f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(2000, easing = LinearEasing),
-                    repeatMode = RepeatMode.Restart,
-                ),
-            )
-        } else {
-            rotation.snapTo(0f)
-        }
-    }
-    // The badge sits outside the button, which clips its content to its circle, and is pulled in
-    // onto the icon's corner rather than left on the corner of the 48dp touch target.
-    BadgedBox(
-        badge = {
-            AnimatedVisibility(
-                visible = pendingJobs.isNotEmpty(),
-                enter = fadeIn() + scaleIn(),
-                exit = fadeOut() + scaleOut(),
-                modifier = Modifier.offset(x = (-12).dp, y = 12.dp),
-            ) {
-                Badge(
-                    containerColor = MaterialTheme.colorScheme.tertiary,
-                    contentColor = MaterialTheme.colorScheme.onTertiary,
-                ) {
-                    Text(
-                        text = pendingJobs.size.toString(),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-            }
-        },
-    ) {
-        ToolbarButton(
-            icon = Icons.Default.Sync,
-            description = if (pendingJobs.isEmpty()) "Sync" else "Sync, ${pendingJobs.size} pending",
-            onClick = onClick,
-        ) {
-            Icon(
-                imageVector = Icons.Default.Sync,
-                contentDescription = null,
-                modifier = Modifier.graphicsLayer { rotationZ = rotation.value },
-            )
-        }
-    }
-}
-
 @Preview
 @Composable
 private fun LibraryToolbarPreview() {
@@ -266,9 +200,7 @@ private fun LibraryToolbarPreview() {
         LibraryToolbar(
             onAddClick = { },
             onTagsClick = { },
-            onSyncClick = { },
             onSettingsClick = { },
-            pendingJobs = emptyList(),
         )
     }
 }

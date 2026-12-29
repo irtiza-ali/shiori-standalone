@@ -26,6 +26,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.desarrollodroide.pagekeeper.ui.theme.keyedColors
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import java.net.URI
+import java.util.Locale
 
 /**
  * What a card shows when the server had no thumbnail for the page.
@@ -165,9 +168,13 @@ private fun placeholderStyle(host: String): PlaceholderStyle {
  * saved from a share sheet with something odd in it will hit.
  */
 fun hostOf(url: String): String {
-    val withoutScheme = url.trim().substringAfter("://", url.trim())
-    val host = withoutScheme.substringBefore('/').substringBefore('?').substringBefore('#')
-    return host.removePrefix("www.").lowercase()
+    val input = url.trim()
+    val withoutScheme = input.substringAfter("://", input).removePrefix("//")
+    val authority = withoutScheme.substringBefore('/').substringBefore('?').substringBefore('#')
+    val host = input.toHttpUrlOrNull()?.host
+        ?: runCatching { URI("//$authority").host }.getOrNull()
+        ?: authority.substringAfterLast('@')
+    return host.lowercase(Locale.ROOT).removePrefix("www.")
 }
 
 /**

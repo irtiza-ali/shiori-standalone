@@ -17,6 +17,7 @@ internal suspend fun WebsiteMetadataClient.offlineImage(url: HttpUrl): ByteArray
     if (staticArticleImageMime(source) == null) return null
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(source, 0, source.size, bounds)
+    if (!isSupportedArticleImageSize(bounds.outWidth, bounds.outHeight)) return null
     if (bounds.outWidth < 96 || bounds.outHeight < 48) return null
     if (source.size <= MAX_STATIC_ARTICLE_IMAGE_BYTES && maxOf(bounds.outHeight, bounds.outWidth) <= 1200) {
         return source
@@ -45,3 +46,7 @@ private fun compressOfflineImage(bitmap: Bitmap): ByteArray? {
     }
     return null
 }
+
+/** Checks encoded dimensions before allocating pixels for a downloaded or restored image. */
+fun isSupportedArticleImageSize(width: Int, height: Int): Boolean =
+    width in 1..16_384 && height in 1..16_384 && width.toLong() * height <= 40_000_000L

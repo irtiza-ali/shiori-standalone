@@ -146,7 +146,7 @@ fun HideCategoryOptionView(
                 Text("None", fontWeight = FontWeight.SemiBold)
             }
             Button(
-                onClick = { onApply(selectedTag) },
+                onClick = { onApply(uniqueCategories.firstOrNull { it.id == selectedTag?.id }) },
                 modifier = Modifier
                     .weight(1f)
                     .height(56.dp),

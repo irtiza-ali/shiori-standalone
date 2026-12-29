@@ -3,6 +3,8 @@ package com.desarrollodroide.data.website
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
@@ -15,10 +17,11 @@ import okhttp3.Response
 import okhttp3.ResponseBody
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
+import org.jsoup.nodes.Element
+import java.util.Locale
 import java.io.IOException
 import java.net.Inet6Address
 import java.net.InetAddress
-import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -33,21 +36,24 @@ internal class WebsiteMetadataClient(private val client: OkHttpClient = sharedWe
     suspend fun fetch(url: HttpUrl): WebsiteMetadata = metadata(document(url))
 
     fun metadata(document: Document): WebsiteMetadata {
-        val title = document.selectFirst("meta[property=og:title]")?.attr("content").clean(512)
+        val title = document.metaContent("og:title").clean(512)
+            ?: document.metaContent("twitter:title").clean(512)
             ?: document.title().clean(512)
-        val description = document.selectFirst("meta[name=description]")?.attr("content").clean(4096)
-            ?: document.selectFirst("meta[property=og:description]")?.attr("content").clean(4096)
+        val description = document.metaContent("description").clean(4096)
+            ?: document.metaContent("og:description").clean(4096)
+            ?: document.metaContent("twitter:description").clean(4096)
         val images = buildList {
-            document.selectFirst("meta[property=og:image]")?.absUrl("content")?.let(::add)
-            document.selectFirst("meta[name=twitter:image], meta[property=twitter:image]")?.absUrl("content")?.let(::add)
-            document.selectFirst("link[rel~=icon]")?.absUrl("href")?.let(::add)
-            document.location().toHttpUrlOrNull()?.resolve("/favicon.ico")?.toString()?.let(::add)
-        }.mapNotNull { it.toHttpUrlOrNull()?.takeIf(::isWebsiteUrl) }.distinct()
+            addAll(document.socialImageUrls())
+            addAll(document.iconUrls())
+            document.location().toHttpUrlOrNull()?.resolve("/favicon.ico")?.takeIf(::isWebsiteUrl)?.let(::add)
+        }.distinct()
         return WebsiteMetadata(title, description, images)
     }
 
     suspend fun document(url: HttpUrl): Document {
-        return client.newCall(Request.Builder().url(url).header("Accept", "text/html, application/xhtml+xml").build())
+        val (bytes, charset, baseUrl) = client.newCall(
+            Request.Builder().url(url).header("Accept", "text/html, application/xhtml+xml").build()
+        )
             .readResponse { response ->
                 checkResponse(response.code)
                 if (response.code == 206 || response.header("Content-Range") != null) {
@@ -58,8 +64,11 @@ internal class WebsiteMetadataClient(private val client: OkHttpClient = sharedWe
                 if (type?.subtype !in listOf(null, "html", "xhtml+xml")) throw WebsiteUnavailable()
                 val bytes = body.readAtMost(HTML_LIMIT)
                 if (bytes.isEmpty()) throw WebsiteUnavailable()
-                Jsoup.parse(bytes.inputStream(), type?.charset()?.name(), response.request.url.toString())
+                Triple(bytes, type?.charset()?.name(), response.request.url.toString())
             }
+        return withContext(Dispatchers.Default) {
+            Jsoup.parse(bytes.inputStream(), charset, baseUrl)
+        }
     }
 
     suspend fun articlePage(url: HttpUrl): Document {
@@ -93,8 +102,9 @@ internal class WebsiteMetadataClient(private val client: OkHttpClient = sharedWe
 
     suspend fun publishedArticle(document: Document): Document {
         val page = document.location().toHttpUrlOrNull() ?: throw WebsiteUnavailable()
-        val endpoint = document.select("link[rel=alternate][type=application/json][href]")
+        val endpoint = document.select("link[rel][type][href]")
             .asSequence()
+            .filter { "alternate" in it.relTokens() && it.attr("type").substringBefore(';').trim().equals("application/json", true) }
             .mapNotNull { it.absUrl("href").toHttpUrlOrNull() }
             .firstOrNull {
                 isWebsiteUrl(it) && it.host == page.host && it.port == page.port &&
@@ -172,7 +182,7 @@ internal class WebsiteMetadataClient(private val client: OkHttpClient = sharedWe
         return source().readByteArray()
     }
 
-    private fun String?.clean(limit: Int) = this?.trim()?.take(limit)?.ifBlank { null }
+    private fun String?.clean(limit: Int) = this?.replace(websiteWhitespace, " ")?.trim()?.take(limit)?.ifBlank { null }
 }
 
 // Keep cancellation wired to the call until the body has been consumed. Receiving headers
@@ -197,7 +207,44 @@ private suspend fun <T> Call.readResponse(read: (Response) -> T): T =
         })
     }
 
+private val websiteWhitespace = Regex("[\\p{Z}\\s]+")
+
+private fun Document.metaElements(key: String) = select("meta[content]").asSequence().filter {
+    it.attr("property").trim().equals(key, true) || it.attr("name").trim().equals(key, true)
+}
+
+private fun Document.metaContent(key: String): String? =
+    metaElements(key).map { it.attr("content") }.firstOrNull { it.isNotBlank() }
+
+internal fun Document.socialImageUrls(): List<HttpUrl> =
+    sequenceOf("og:image:secure_url", "og:image", "og:image:url", "twitter:image", "twitter:image:src")
+        .mapNotNull { key -> metaElements(key).mapNotNull { it.absUrl("content").toHttpUrlOrNull() }
+            .firstOrNull(::isWebsiteUrl) }
+        .distinct().toList()
+
+private fun Element.relTokens() = attr("rel").lowercase(Locale.ROOT).split(websiteWhitespace)
+
+private data class WebsiteIcon(val url: HttpUrl, val raster: Boolean, val edge: Int, val touch: Boolean)
+
+private fun Document.iconUrls(): List<HttpUrl> = select("link[rel][href]").mapNotNull { link ->
+    val rel = link.relTokens()
+    val touch = "apple-touch-icon" in rel || "apple-touch-icon-precomposed" in rel
+    if (!touch && "icon" !in rel) return@mapNotNull null
+    val url = link.absUrl("href").toHttpUrlOrNull()?.takeIf(::isWebsiteUrl) ?: return@mapNotNull null
+    val extension = url.encodedPath.substringAfterLast('.', "").lowercase(Locale.ROOT)
+    val type = link.attr("type").substringBefore(';').trim().lowercase(Locale.ROOT)
+    if (extension == "svg" || extension == "svgz" || type == "image/svg+xml") return@mapNotNull null
+    val raster = extension in setOf("png", "jpg", "jpeg", "webp") || type in setOf("image/png", "image/jpeg", "image/webp")
+    val edge = link.attr("sizes").lowercase(Locale.ROOT).split(websiteWhitespace).maxOfOrNull { size ->
+        minOf(size.substringBefore('x').toIntOrNull() ?: 0, size.substringAfter('x', "").toIntOrNull() ?: 0)
+    } ?: 0
+    WebsiteIcon(url, raster, edge, touch)
+}.sortedWith(compareByDescending<WebsiteIcon> { it.raster }.thenByDescending { it.touch }.thenByDescending { it.edge })
+    .map { it.url }.distinct().take(3)
+
 internal class WebsiteUnavailable : Exception()
+
+internal class UnsupportedWebsiteAddress : IOException("Unsupported website address")
 
 internal fun isWebsiteUrl(url: HttpUrl): Boolean =
     url.isHttps && url.username.isEmpty() && url.password.isEmpty()
@@ -218,19 +265,30 @@ internal fun websiteDownloadUrl(link: String): HttpUrl? {
 }
 
 private fun publicWebsiteClient() = OkHttpClient.Builder()
+    .addInterceptor { chain ->
+        val request = chain.request()
+        if (!isWebsiteUrl(request.url)) throw UnsupportedWebsiteAddress()
+        chain.proceed(request)
+    }
     .followSslRedirects(false)
     .dns(object : Dns {
         override fun lookup(hostname: String): List<InetAddress> =
             Dns.SYSTEM.lookup(hostname).filter(::isPublicAddress).ifEmpty {
-                throw UnknownHostException("Website does not resolve to a public address")
+                throw UnsupportedWebsiteAddress()
             }
     })
     .addNetworkInterceptor { chain ->
         val address = chain.connection()?.route()?.socketAddress?.address
         if (!isWebsiteUrl(chain.request().url) || address == null || !isPublicAddress(address)) {
-            throw IOException("Unsupported website address")
+            throw UnsupportedWebsiteAddress()
         }
-        chain.proceed(chain.request())
+        val response = chain.proceed(chain.request())
+        val redirect = if (response.isRedirect) response.header("Location") else null
+        if (redirect != null && chain.request().url.resolve(redirect)?.let(::isWebsiteUrl) == false) {
+            response.close()
+            throw UnsupportedWebsiteAddress()
+        }
+        response
     }
     .proxy(java.net.Proxy.NO_PROXY)
     .callTimeout(15, TimeUnit.SECONDS)

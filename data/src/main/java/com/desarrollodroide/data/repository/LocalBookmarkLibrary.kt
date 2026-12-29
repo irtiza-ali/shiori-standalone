@@ -1,15 +1,21 @@
 package com.desarrollodroide.data.repository
 
 import androidx.room.withTransaction
+import androidx.paging.Pager
+import androidx.paging.PagingConfig
+import androidx.paging.PagingData
+import androidx.paging.map
 import com.desarrollodroide.common.result.ErrorHandler
 import com.desarrollodroide.common.result.Result
 import android.util.Log
 import com.desarrollodroide.data.local.preferences.SettingsPreferenceDataSource
+import com.desarrollodroide.data.local.room.dao.MAX_IDS_PER_STATEMENT
 import com.desarrollodroide.data.local.room.database.BookmarksDatabase
 import com.desarrollodroide.data.local.room.entity.BookmarkEntity
 import com.desarrollodroide.data.local.room.entity.TagEntity
 import com.desarrollodroide.data.mapper.toDomainModel
 import com.desarrollodroide.data.mapper.toEntityModel
+import com.desarrollodroide.data.website.BookmarkThumbnails
 import com.desarrollodroide.data.website.OfflineArticles
 import com.desarrollodroide.data.website.WebsiteMetadataQueue
 import com.desarrollodroide.data.website.websiteDownloadUrl
@@ -18,11 +24,16 @@ import com.desarrollodroide.model.EditedField
 import com.desarrollodroide.model.Tag
 import com.desarrollodroide.model.serverTimestampNow
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import com.desarrollodroide.data.backup.portableUrl
+import com.desarrollodroide.data.backup.normalizedBookmarkUrl
+import com.desarrollodroide.data.local.room.entity.BookmarkWithTags
+import java.util.TreeMap
 import java.util.UUID
 
 class LocalBookmarkLibrary(
@@ -31,23 +42,62 @@ class LocalBookmarkLibrary(
     private val websiteQueue: WebsiteMetadataQueue? = null,
     private val offlineArticles: OfflineArticles? = null,
     private val preferences: SettingsPreferenceDataSource? = null,
-) : TagsRepository {
+    private val thumbnails: BookmarkThumbnails? = null,
+) {
     private val bookmarks = database.bookmarksDao()
     private val tags = database.tagDao()
     private val articles = database.bookmarkHtmlDao()
+
+    val thumbnailBytes = thumbnails?.storedBytes(bookmarks)
+
+    fun countBookmarks(
+        tagIds: List<Int>,
+        searchText: String,
+        showOnlyHiddenTag: Boolean,
+        hiddenTagId: Int?,
+    ): Flow<Int> = bookmarks.countShown(
+        searchText = searchText.trim(),
+        tagIds = tagIds,
+        filterByTags = tagIds.isNotEmpty(),
+        onlyHiddenTag = showOnlyHiddenTag,
+        hiddenTagId = hiddenTagId,
+    )
+
+    fun getLocalPagingBookmarks(
+        tagIds: List<Int>,
+        searchText: String,
+        showOnlyHiddenTag: Boolean,
+        hiddenTagId: Int?,
+    ): Flow<PagingData<Bookmark>> {
+        val query = searchText.trim()
+        return Pager(
+            config = PagingConfig(pageSize = 30, prefetchDistance = 2, enablePlaceholders = false),
+            pagingSourceFactory = {
+                bookmarks.getFilteredPagingBookmarks(
+                    searchText = query,
+                    tagIds = tagIds,
+                    filterByTags = tagIds.isNotEmpty(),
+                    onlyHiddenTag = showOnlyHiddenTag,
+                    hiddenTagId = hiddenTagId,
+                )
+            },
+        ).flow.map { page -> page.map { it.toDomainModel() } }
+    }
+
+    fun observeBookmark(id: Int) = bookmarks.observeBookmarkWithTags(id).map { it?.toDomainModel() }
 
     suspend fun add(bookmark: Bookmark) {
         val saved = database.withTransaction {
             val url = normalizeUrl(bookmark.url)
             ensureUniqueUrl(url)
-            val id = Math.incrementExact(bookmarks.maxBookmarkId())
+            val id = nextStandaloneBookmarkId(bookmarks.maxLocalBookmarkId())
             val stored = bookmark.copy(
                 id = id,
                 url = url,
                 title = if (bookmark.title.isBlank() || bookmark.title == bookmark.url) url else bookmark.title,
-                tags = resolveTags(bookmark.tags.map { it.name }),
             ).toEntityModel().copy(metadataKey = newMetadataKey(url))
-            bookmarks.insertPageWithTags(listOf(stored))
+            val storedTags = resolveTags(bookmark.tags.map { it.name }).map { it.toEntityModel() }
+            bookmarks.insertPageWithTags(listOf(BookmarkWithTags(stored, storedTags)))
             stored
         }
         queueWebsiteWork(saved)
@@ -69,7 +119,6 @@ class LocalBookmarkLibrary(
                 title = if (changedUrl && title == current.url) url else title.ifBlank { url },
                 excerpt = excerpt,
                 modified = serverTimestampNow(),
-                tags = resolveTags(bookmark.tags.map { it.name }),
                 imageURL = if (changedUrl) "" else current.imageURL,
                 hasContent = !changedUrl && current.hasContent,
             ).toEntityModel().copy(
@@ -77,10 +126,13 @@ class LocalBookmarkLibrary(
                 articleRequestKey = if (changedUrl) null else current.articleRequestKey,
             )
             if (changedUrl) articles.deleteBookmarkHtml(bookmark.id)
-            bookmarks.updateBookmarkWithTags(saved)
-            saved.takeIf { changedUrl }
+            bookmarks.updateBookmarkWithTags(saved, resolveTags(bookmark.tags.map { it.name }).map { it.id })
+            if (changedUrl) current to saved else null
         }
-        pending?.let { queueWebsiteWork(it) }
+        pending?.let { (previous, saved) ->
+            cleanUp(listOf(previous))
+            queueWebsiteWork(saved)
+        }
     }
 
     private suspend fun queueWebsiteWork(bookmark: BookmarkEntity) {
@@ -124,35 +176,51 @@ class LocalBookmarkLibrary(
         } else null
 
     private suspend fun ensureUniqueUrl(url: String, exceptId: Int = 0) {
-        if (bookmarks.containsUrl(url.substringBefore('#'), exceptId)) throw DuplicateBookmarkException()
+        if (bookmarks.containsUrl(normalizedBookmarkUrl(url), exceptId)) throw DuplicateBookmarkException()
     }
 
-    private fun normalizeUrl(url: String): String = url.toHttpUrlOrNull()?.toString() ?: url.trim()
+    private fun normalizeUrl(url: String): String = portableUrl(url, allowUserInfo = true) ?: url.trim()
 
-    suspend fun delete(bookmarkId: Int) {
-        database.withTransaction {
-            articles.deleteBookmarkHtml(bookmarkId)
-            bookmarks.deleteBookmarkTagCrossRefs(bookmarkId)
-            bookmarks.deleteBookmarkById(bookmarkId)
+    suspend fun delete(bookmarkId: Int) = delete(listOf(bookmarkId))
+
+    suspend fun delete(ids: List<Int>) {
+        if (ids.isEmpty()) return
+        val removed = database.withTransaction {
+            ids.distinct().chunked(MAX_IDS_PER_STATEMENT).flatMap { batch ->
+                val rows = bookmarks.getBookmarksByIds(batch)
+                bookmarks.deleteBookmarksByIds(batch)
+                rows
+            }
         }
+        cleanUp(removed)
+    }
+
+    private suspend fun cleanUp(rows: List<BookmarkEntity>) = withContext(NonCancellable) {
+        rows.forEach { row ->
+            row.metadataKey?.let { websiteQueue?.cancel(it) }
+            row.articleRequestKey?.let { offlineArticles?.cancelRequest(it) }
+        }
+        thumbnails?.deleteUnreferenced(bookmarks, rows.map { it.imageURL })
     }
 
     suspend fun tagBookmarks(ids: List<Int>, names: List<String>) = database.withTransaction {
-        ids.mapNotNull { bookmarks.getBookmarkById(it) }.forEach { bookmark ->
-            val assigned = resolveTags(bookmark.tags.map { it.name } + names)
-            bookmarks.updateBookmarkWithTags(bookmark.copy(tags = assigned, modified = serverTimestampNow()))
+        val existing = loadTagsByName()
+        val modified = serverTimestampNow()
+        ids.distinct().chunked(MAX_IDS_PER_STATEMENT).forEach { batch ->
+            bookmarks.getBookmarksWithTags(batch).forEach { row ->
+                val assigned = resolveTags(row.tags.map { it.name } + names, existing)
+                bookmarks.updateBookmarkWithTags(row.bookmark.copy(modified = modified), assigned.map { it.id })
+            }
         }
     }
 
-    override fun getLocalTags() = tags.observeTagsWithCounts().map { rows -> rows.map { it.toDomainModel() } }
+    fun getLocalTags() = tags.observeTagsWithCounts().map { rows -> rows.map { it.toDomainModel() } }
 
-    override fun getTags(token: String, serverUrl: String) = operation { getLocalTags().first() }
-
-    override fun createTag(token: String, serverUrl: String, name: String) = operation {
+    fun createTag(name: String) = operation {
         database.withTransaction { resolveTags(listOf(name)).singleOrNull() }
     }
 
-    override fun renameTag(token: String, serverUrl: String, tagId: Int, name: String) = operation {
+    fun renameTag(tagId: Int, name: String) = operation {
         database.withTransaction {
             val trimmed = name.trim()
             require(trimmed.isNotEmpty())
@@ -165,18 +233,29 @@ class LocalBookmarkLibrary(
         }
     }
 
-    override fun deleteTag(token: String, serverUrl: String, tagId: Int) = operation {
-        tags.deleteTagById(tagId)
+    fun deleteTag(tagId: Int) = operation {
+        withContext(NonCancellable) {
+            tags.deleteTagById(tagId)
+            preferences?.removeDeletedTag(tagId)
+        }
+        Unit
     }
 
-    private suspend fun resolveTags(names: List<String>): List<Tag> {
-        val existing = tags.getAllTags().first().toMutableList()
+    private suspend fun loadTagsByName(): MutableMap<String, TagEntity> =
+        TreeMap<String, TagEntity>(String.CASE_INSENSITIVE_ORDER).apply {
+            tags.getAllTags().first().forEach { putIfAbsent(it.name, it) }
+        }
+
+    private suspend fun resolveTags(
+        names: List<String>,
+        existing: MutableMap<String, TagEntity>? = null,
+    ): List<Tag> {
+        val byName = existing ?: loadTagsByName()
         return names.map(String::trim).filter(String::isNotEmpty).map { name ->
-            val row = existing.firstOrNull { it.name.equals(name, ignoreCase = true) }
-                ?: TagEntity(id = 0, name = name, nBookmarks = 0).let { newTag ->
-                    newTag.copy(id = Math.toIntExact(tags.insertLocalTag(newTag))).also(existing::add)
-                }
-            row.toDomainModel()
+            byName.getOrPut(name) {
+                val newTag = TagEntity(id = 0, name = name, nBookmarks = 0)
+                newTag.copy(id = Math.toIntExact(tags.insertLocalTag(newTag)))
+            }.toDomainModel()
         }.distinctBy { it.id }
     }
 
@@ -190,6 +269,11 @@ class LocalBookmarkLibrary(
         }
         emit(result)
     }
+}
+
+internal fun nextStandaloneBookmarkId(currentMaximum: Int): Int {
+    require(currentMaximum < Int.MAX_VALUE) { "This library has reached its bookmark ID limit." }
+    return currentMaximum + 1
 }
 
 class DuplicateBookmarkException : IllegalArgumentException("This link is already in your library")

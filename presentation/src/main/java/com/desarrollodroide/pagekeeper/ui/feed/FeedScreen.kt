@@ -1,6 +1,5 @@
 package com.desarrollodroide.pagekeeper.ui.feed
 
-import com.desarrollodroide.pagekeeper.BuildConfig
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Delete
 import com.desarrollodroide.pagekeeper.ui.components.DialogTone
@@ -45,8 +44,6 @@ import com.desarrollodroide.pagekeeper.ui.components.ConfirmDialog
 import com.desarrollodroide.pagekeeper.ui.components.InfiniteProgressDialog
 import com.desarrollodroide.model.Bookmark
 import com.desarrollodroide.model.Tag
-import com.desarrollodroide.pagekeeper.ui.components.EpubOptionsDialog
-import com.desarrollodroide.pagekeeper.ui.components.UpdateCacheDialog
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -54,18 +51,13 @@ import java.io.File
 @Composable
 fun FeedScreen(
     feedViewModel: FeedViewModel,
-    goToLogin: () -> Unit,
     goToReadableContent: (Bookmark) -> Unit,
-    openUrlInBrowser: (String) -> Unit,
-    shareEpubFile: (File) -> Unit,
     isCategoriesVisible: MutableState<Boolean>,
 ) {
     val context = LocalContext.current
-    val transientMessage by feedViewModel.transientMessage.collectAsStateWithLifecycle()
-    LaunchedEffect(transientMessage) {
-        transientMessage?.let {
-            Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
-            feedViewModel.consumeTransientMessage()
+    LaunchedEffect(feedViewModel, context) {
+        feedViewModel.websiteDetailsNotifications.collect { message ->
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
         }
     }
     val tagsState by feedViewModel.tagsState.collectAsState()
@@ -76,15 +68,10 @@ fun FeedScreen(
     // An empty list under a search or a filter means nothing matched, not that there is nothing.
     val isFiltered = searchQuery.isNotBlank() || selectedTags.isNotEmpty() || showOnlyHiddenTag
 
-    LaunchedEffect(feedViewModel) {
-        feedViewModel.initializeIfNeeded()
-    }
-
     val bookmarksPagingItems: LazyPagingItems<Bookmark> =
         feedViewModel.bookmarksState.collectAsLazyPagingItems()
 
     val bookmarksUiState = feedViewModel.bookmarksUiState.collectAsState().value
-    val downloadUiState = feedViewModel.downloadUiState.collectAsState()
     val isCompactView by feedViewModel.compactView.collectAsState()
 
     val sheetStateCategories = rememberModalBottomSheetState(
@@ -92,65 +79,32 @@ fun FeedScreen(
     )
 
     val selectedBookmarks by feedViewModel.selectedBookmarks.collectAsStateWithLifecycle()
-    val refreshingIds by feedViewModel.refreshingBookmarks.collectAsStateWithLifecycle()
-    val settledIds by feedViewModel.settledEmptyBookmarks.collectAsStateWithLifecycle()
 
-    val canChangeBookmarks by feedViewModel.canChangeBookmarks.collectAsStateWithLifecycle()
 
-    val actions = FeedActions(
-        goToLogin = {
-            goToLogin()
-        },
-        onToggleSelection = { bookmark -> feedViewModel.toggleSelection(bookmark) },
-        onBookmarkSelect = { bookmark ->
-            goToReadableContent(bookmark)
-        },
-        onRefreshFeed = {
-            if (BuildConfig.STANDALONE) bookmarksPagingItems.refresh() else feedViewModel.refreshFeed()
-        },
-        onEditBookmark = whenAllowed(canChangeBookmarks) { bookmark ->
-            feedViewModel.bookmarkSelected.value = bookmark
-            feedViewModel.showBookmarkEditorScreen.value = true
-        },
-        onDeleteBookmark = whenAllowed(canChangeBookmarks) { bookmark ->
-            feedViewModel.bookmarkToDelete.value = bookmark
-            feedViewModel.showDeleteConfirmationDialog.value = true
-        },
-        onShareBookmark = { bookmark ->
-            context.shareText(bookmark.url)
-        },
-        onBookmarkEpub = { bookmark ->
-            feedViewModel.downloadFile(bookmark)
-        },
-        onClickSync = whenAllowed(canChangeBookmarks) { bookmark ->
-            if (BuildConfig.STANDALONE) {
-                feedViewModel.fetchWebsiteDetails(bookmark)
-            } else {
-                feedViewModel.bookmarkToUpdateCache.value = bookmark
-                feedViewModel.showSyncDialog.value = true
-            }
-        },
-        onRefreshBookmark = { bookmark ->
-            feedViewModel.refreshBookmark(bookmark)
-        },
-        onClearError = {
-            feedViewModel.resetData()
-        },
-        onClickTag = feedViewModel::showOnlyTag,
-    )
-
-    val serverUrl by feedViewModel.serverUrl.collectAsStateWithLifecycle()
-    val token by feedViewModel.token.collectAsStateWithLifecycle()
+    val actions = remember(feedViewModel, bookmarksPagingItems, context, goToReadableContent) {
+        FeedActions(
+            onToggleSelection = feedViewModel::toggleSelection,
+            onBookmarkSelect = goToReadableContent,
+            onRefreshFeed = { bookmarksPagingItems.refresh() },
+            onEditBookmark = { bookmark ->
+                feedViewModel.bookmarkSelected.value = bookmark
+                feedViewModel.showBookmarkEditorScreen.value = true
+            },
+            onDeleteBookmark = { bookmark ->
+                feedViewModel.bookmarkToDelete.value = bookmark
+                feedViewModel.showDeleteConfirmationDialog.value = true
+            },
+            onShareBookmark = { context.shareText(it.url) },
+            onFetchDetails = feedViewModel::fetchWebsiteDetails,
+            onClickTag = feedViewModel::showOnlyTag,
+        )
+    }
 
     FeedView(
         actions = actions,
-        serverURL = serverUrl,
-        token = token,
         viewType = if (isCompactView) BookmarkViewType.SMALL else BookmarkViewType.FULL,
         bookmarksPagingItems = bookmarksPagingItems,
         selectedIds = selectedBookmarks.map { it.id }.toSet(),
-        refreshingIds = refreshingIds,
-        settledIds = settledIds,
         tagToHide = tagToHide,
         showOnlyHiddenTag = showOnlyHiddenTag,
         isFiltered = isFiltered,
@@ -162,8 +116,7 @@ fun FeedScreen(
             tone = DialogTone.Danger,
             destructive = true,
             title = "Delete bookmark?",
-            content = if (BuildConfig.STANDALONE) "This bookmark will be deleted from your library."
-                else "It is removed from this device and from the server. This can't be undone.",
+            content = "This bookmark will be deleted from your library.",
             confirmButton = "Delete",
             dismissButton = "Cancel",
             onConfirm = {
@@ -179,58 +132,7 @@ fun FeedScreen(
             )
         )
     }
-    if (bookmarksUiState.isLoading || downloadUiState.value.isLoading) {
-        InfiniteProgressDialog(onDismissRequest = {})
-    }
-    FeedErrorDialog(
-        error = bookmarksUiState.error,
-        onAccept = { feedViewModel.clearError() },
-        onSessionExpired = {
-            actions.onClearError()
-            actions.goToLogin.invoke()
-        },
-    )
-    UpdateCacheDialog(
-        isLoading = false,
-        showDialog = feedViewModel.showSyncDialog
-    ) { keepOldTitle, updateArchive, updateEbook ->
-        feedViewModel.updateBookmarkCache(
-            keepOldTitle = keepOldTitle,
-            updateEbook = updateEbook,
-            updateArchive = updateArchive,
-        )
-        feedViewModel.showSyncDialog.value = false
-    }
-    DownloadErrorDialog(
-        error = downloadUiState.value.error,
-        onClose = feedViewModel::clearDownloadError,
-    )
-
-    if (downloadUiState.value.data != null && feedViewModel.showEpubOptionsDialog.value) {
-        MediaScannerConnection.scanFile(
-            context,
-            arrayOf(downloadUiState.value.data?.absolutePath),
-            null
-        ) { path, uri -> }
-        EpubOptionsDialog(
-            // It was the error icon, on a dialog that says the download worked.
-            icon = Icons.Outlined.MenuBook,
-            title = "Epub ready",
-            content = "The epub file is downloaded. Would you like to share it?",
-            onClickOption = { index ->
-                when (index) {
-                    2 -> {
-                        shareEpubFile.invoke(downloadUiState.value.data!!)
-                    }
-                }
-            },
-            properties = DialogProperties(
-                dismissOnClickOutside = true,
-                dismissOnBackPress = true
-            ),
-            showDialog = feedViewModel.showEpubOptionsDialog
-        )
-    }
+    FeedErrorDialog(error = bookmarksUiState.error, onAccept = feedViewModel::clearError)
 
     if (isCategoriesVisible.value) {
         val scope = rememberCoroutineScope()
@@ -278,14 +180,10 @@ fun FeedScreen(
 internal fun FeedView(
     actions: FeedActions,
     viewType: BookmarkViewType,
-    serverURL: String,
-    token: String,
     bookmarksPagingItems: LazyPagingItems<Bookmark>,
     tagToHide: Tag?,
     showOnlyHiddenTag: Boolean,
     selectedIds: Set<Int> = emptySet(),
-    refreshingIds: Set<Int> = emptySet(),
-    settledIds: Set<Int> = emptySet(),
     isFiltered: Boolean = false,
     onClearFilters: () -> Unit = {},
 ) {
@@ -303,15 +201,11 @@ internal fun FeedView(
             ) {
                 FeedContent(
                     actions = actions,
-                    serverURL = serverURL,
-                    token = token,
                     viewType = viewType,
                     bookmarksPagingItems = bookmarksPagingItems,
                     tagToHide = tagToHide,
                     showOnlyHiddenTag = showOnlyHiddenTag,
                     selectedIds = selectedIds,
-                    refreshingIds = refreshingIds,
-                    settledIds = settledIds,
                 )
             }
         }
@@ -344,23 +238,16 @@ private fun EmptyView(actions: FeedActions, isFiltered: Boolean, onClearFilters:
     }
 }
 
-/** An action, or null for an account that is not allowed it. */
-private fun whenAllowed(allowed: Boolean, action: (Bookmark) -> Unit): ((Bookmark) -> Unit)? = action.takeIf { allowed }
-
 data class FeedActions(
-    val goToLogin: () -> Unit,
     val onBookmarkSelect: (Bookmark) -> Unit,
     val onRefreshFeed: () -> Unit,
     /** Edit, delete and update are null when the account cannot, and then nothing offers them. */
     val onEditBookmark: ((Bookmark) -> Unit)?,
     val onDeleteBookmark: ((Bookmark) -> Unit)?,
     val onShareBookmark: (Bookmark) -> Unit,
-    val onBookmarkEpub: (Bookmark) -> Unit,
-    val onClickSync: ((Bookmark) -> Unit)?,
-    val onClearError: () -> Unit,
+    val onFetchDetails: ((Bookmark) -> Unit)?,
     val onToggleSelection: (Bookmark) -> Unit = {},
     /** Re-fetch one bookmark rather than the whole library; the pending banner's action. */
-    val onRefreshBookmark: (Bookmark) -> Unit = {},
     /** A tag on a card: the library narrowed to it. */
     val onClickTag: (Tag) -> Unit = {},
 )

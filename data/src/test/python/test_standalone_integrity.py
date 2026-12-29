@@ -1,5 +1,6 @@
 """Host SQLite checks for upgrades and persistence across abrupt process exit."""
 
+import json
 import re
 import sqlite3
 import subprocess
@@ -10,9 +11,12 @@ from contextlib import closing
 from pathlib import Path
 
 
-ROOM = Path(__file__).resolve().parents[3] / "src/main/java/com/desarrollodroide/data/local/room"
+DATA_MODULE = Path(__file__).resolve().parents[3]
+ROOM = DATA_MODULE / "src/main/java/com/desarrollodroide/data/local/room"
 DATABASE_SOURCE = (ROOM / "database/BookmarksDatabase.kt").read_text()
+V11_SOURCE = (ROOM / "database/Migration10To11.kt").read_text()
 BOOKMARKS_DAO = (ROOM / "dao/BookmarksDao.kt").read_text()
+LATEST_SCHEMA = DATA_MODULE / "schemas/com.desarrollodroide.data.local.room.database.BookmarksDatabase/11.json"
 
 # Schema of the existing version 7 fixture in StandaloneMigrationTest.
 VERSION_SEVEN = """
@@ -51,6 +55,10 @@ def migrate(database, target):
     version, = database.execute("PRAGMA user_version").fetchone()
     while version < target:
         next_version = version + 1
+        if next_version == 11:
+            migrate_v11_sql(database)
+            version = 11
+            continue
         migration = re.search(
             rf"val MIGRATION_{version}_{next_version}\b(.*?)(?=\n        (?:val|fun) )",
             DATABASE_SOURCE, re.S,
@@ -66,6 +74,19 @@ def migrate(database, target):
         version = next_version
 
 
+def migrate_v11_sql(database):
+    """Run the exact table rebuild SQL. Android instrumentation covers Kotlin URL and JSON backfill."""
+    statements = re.findall(r'\.execSQL\(\s*(?:"""([\s\S]*?)"""|"([^"]+)")', V11_SOURCE)
+    if not statements:
+        raise AssertionError("Expected Room v11 rebuild SQL")
+    database.execute("PRAGMA foreign_keys=ON")
+    database.execute("BEGIN")
+    for multiline, single in statements:
+        database.execute(multiline or single)
+    database.execute("PRAGMA user_version=11")
+    database.commit()
+
+
 def create_fixture(path, version):
     with closing(sqlite3.connect(path)) as db:
         db.execute("PRAGMA journal_mode=WAL")
@@ -73,6 +94,8 @@ def create_fixture(path, version):
         db.execute(INITIAL_DATA, (BOOKMARK_URL,))
         db.execute("INSERT INTO tags VALUES (2, 'Reading', 1)")
         db.execute("INSERT INTO bookmark_tag_cross_ref VALUES (10, 2)")
+        db.execute("INSERT INTO bookmark_tag_cross_ref VALUES (99, 2)")
+        db.execute("INSERT INTO bookmark_html VALUES (99, ?, ?)", (BOOKMARK_URL, "Orphan"))
         db.execute("INSERT INTO bookmark_html VALUES (10, ?, ?)", (BOOKMARK_URL, SAVED_HTML))
         db.commit()
         migrate(db, version)
@@ -89,24 +112,46 @@ class StandaloneIntegrityTest(unittest.TestCase):
         self.assertEqual(db.execute("SELECT * FROM bookmark_tag_cross_ref").fetchall(), [(10, 2)])
 
     def test_upgrades_preserve_bookmarks_articles_and_tags(self):
-        for version in (7, 8, 9):
+        for version in (7, 8, 9, 10):
             with self.subTest(version=version), tempfile.TemporaryDirectory() as folder:
                 path = Path(folder) / "library.db"
                 create_fixture(path, version)
                 with closing(sqlite3.connect(path)) as db:
-                    migrate(db, 10)
+                    migrate(db, 11)
                 with closing(sqlite3.connect(path)) as db:
                     self.assert_saved_library(db)
-                    self.assertEqual(db.execute("PRAGMA user_version").fetchone(), (10,))
+                    schema = json.loads(LATEST_SCHEMA.read_text())["database"]
+                    self.assertEqual(db.execute("PRAGMA user_version").fetchone(), (schema["version"],))
+                    for entity in schema["entities"]:
+                        name = entity["tableName"]
+                        columns = {row[1]: (row[2], bool(row[3])) for row in db.execute(f'PRAGMA table_info("{name}")')}
+                        self.assertEqual(columns, {
+                            field["columnName"]: (field["affinity"], field.get("notNull", False))
+                            for field in entity["fields"]
+                        })
                     self.assertEqual(
                         db.execute("PRAGMA index_info(index_bookmark_tag_cross_ref_tagId)").fetchall(),
                         [(0, 1, "tagId")],
                     )
 
+    def test_deleting_a_bookmark_cascades_and_normalized_urls_are_indexed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "library.db"
+            create_fixture(path, 11)
+            with closing(sqlite3.connect(path)) as db:
+                db.execute("PRAGMA foreign_keys=ON")
+                self.assertEqual(db.execute("PRAGMA foreign_key_check").fetchall(), [])
+                self.assertEqual(db.execute("SELECT id FROM bookmarks WHERE normalized_url = ?", (BOOKMARK_URL,)).fetchall(), [(10,)])
+                plan = db.execute("EXPLAIN QUERY PLAN SELECT id FROM bookmarks WHERE normalized_url = ?", (BOOKMARK_URL,)).fetchone()
+                self.assertIn("index_bookmarks_normalized_url", plan[-1])
+                db.execute("DELETE FROM bookmarks WHERE id = 10")
+                self.assertEqual(db.execute("SELECT * FROM bookmark_html").fetchall(), [])
+                self.assertEqual(db.execute("SELECT * FROM bookmark_tag_cross_ref").fetchall(), [])
+
     def test_interrupted_replacement_rolls_back_after_process_exit(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "library.db"
-            create_fixture(path, 10)
+            create_fixture(path, 11)
             program = f"""
 import os
 import sqlite3
@@ -125,7 +170,7 @@ os._exit(47)
     def test_committed_edit_survives_abrupt_exit(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "library.db"
-            create_fixture(path, 10)
+            create_fixture(path, 11)
             program = """
 import os
 import sqlite3
@@ -144,7 +189,7 @@ os._exit(48)
         mark_saved = re.search(r'@Query\("([^"]+)"\)\s*suspend fun markArticleSaved', BOOKMARKS_DAO).group(1)
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "library.db"
-            create_fixture(path, 10)
+            create_fixture(path, 11)
             with closing(sqlite3.connect(path)) as db:
                 db.execute("UPDATE bookmarks SET articleRequestKey = 'superseded' WHERE id = 10")
                 db.commit()

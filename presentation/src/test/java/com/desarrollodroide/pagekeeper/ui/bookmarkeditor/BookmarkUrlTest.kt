@@ -118,6 +118,21 @@ class BookmarkUrlTest {
         assertEquals(URL, sharedLinkUrl("  $URL  "))
     }
 
+    @Test
+    fun `a link in prose loses unmatched punctuation`() {
+        assertEquals(URL, sharedLinkUrl("Read this ($URL)."))
+        assertEquals(URL, sharedLinkUrl("Read this <$URL>."))
+        assertEquals(URL, sharedLinkUrl("Read this $URL, then share it."))
+    }
+
+    @Test
+    fun `a balanced URL path and a URL shared on its own keep their punctuation`() {
+        val balanced = "https://example.com/History_(film)"
+        assertEquals(balanced, sharedLinkUrl("Read this ($balanced)."))
+        assertEquals("$URL.", sharedLinkUrl("$URL."))
+        assertEquals("https://[::1]:8080", sharedLinkUrl("Open (https://[::1]:8080)."))
+    }
+
     /** No link in it: leave it for the form and the server to judge, as before. */
     @Test
     fun `a share with no http link is passed through`() {

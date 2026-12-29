@@ -18,6 +18,9 @@ class BookmarkPlaceholderTest {
         assertEquals("gradle.org", hostOf("http://www.gradle.org"))
         assertEquals("android-developers.googleblog.com", hostOf("https://android-developers.googleblog.com/2026/01/x.html?utm=1"))
         assertEquals("example.org", hostOf("EXAMPLE.ORG"))
+        assertEquals("example.org", hostOf("https://WWW.EXAMPLE.ORG/"))
+        assertEquals("example.org", hostOf("https://reader:password@www.example.org:8443/path"))
+        assertEquals("example.org", hostOf("ftp://reader:password@WWW.EXAMPLE.ORG:21/path"))
     }
 
     /** A bookmark shared from somewhere odd should not blow up the card. */

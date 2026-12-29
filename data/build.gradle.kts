@@ -1,7 +1,6 @@
 plugins {
     id ("com.android.library")
     id ("com.google.devtools.ksp")
-    id ("com.google.protobuf") version "0.10.0"
 }
 
 android {
@@ -48,6 +47,10 @@ android {
     // JUnit 5 will bundle in files with identical paths, exclude them
 }
 
+ksp {
+    arg("room.schemaLocation", file("schemas").path)
+}
+
 java {
     toolchain {
         languageVersion = JavaLanguageVersion.of(21)
@@ -56,15 +59,11 @@ java {
 
 dependencies {
     // Project module dependencies
-    implementation(project(":network"))
     implementation(project(":model"))
     implementation(project(":common"))
 
-    implementation(libs.retrofit2.retrofit)
     implementation(libs.gson)
     implementation(libs.okhttp3.client)
-    testImplementation(libs.retrofit2.converter.gson)
-    testImplementation(libs.retrofit2.converter.scalars)
 
     // Koin for dependency injection, specifically tailored for use with Jetpack Compose
     implementation (libs.koin.androidx.compose) // Koin library for dependency injection within Android Compose applications.
@@ -76,8 +75,6 @@ dependencies {
     implementation (libs.androidx.paging.compose) // Paging library for Jetpack Compose.
     implementation (libs.androidx.lifecycle.runtime) // Lifecycle components for Jetpack Compose.
 
-    // Protocol Buffers for efficient serialization of structured data
-    implementation(libs.protobuf.kotlin.lite) // Protocol Buffers Lite for Kotlin, for efficient data serialization.
 
     // Room for abstracting SQLite database access and providing compile-time checks of SQL queries
     implementation(libs.androidx.room) // Room for database access, abstracting SQLite and providing LiveData support.
@@ -100,52 +97,23 @@ dependencies {
     testImplementation(libs.okhttp3.mockwebserver) // Serves canned Shiori responses to the real Retrofit stack.
     testImplementation(libs.kotlin.test.junit5) // Kotlin Test library for JUnit 5 support.
     testImplementation(libs.androidx.paging.common) // Common Paging library for testing.
-    testImplementation("app.cash.turbine:turbine:1.1.0") // Turbine for testing flows.
+    testImplementation(libs.turbine) // Turbine for testing flows.
 
 
     // Android Testing libraries
-    androidTestImplementation ("androidx.test:core:1.5.0") // Core testing library for Android, providing API for test infrastructure.
-    androidTestImplementation ("androidx.test:runner:1.5.0") // Android Test Runner for running instrumented tests.
-    androidTestImplementation ("androidx.test:rules:1.5.0") // Android Test Rules for defining complex test cases.
+    androidTestImplementation(libs.androidx.test.core) // Core testing library for Android, providing API for test infrastructure.
+    androidTestImplementation(libs.androidx.test.runner) // Android Test Runner for running instrumented tests.
+    androidTestImplementation(libs.androidx.test.rules) // Android Test Rules for defining complex test cases.
     androidTestImplementation(libs.androidx.room.testing) // Room Testing support for testing Room databases.
     androidTestImplementation(libs.kotlin.coroutines.test) // Coroutines Test library for testing coroutines in Android tests.
     androidTestImplementation(libs.androidx.work.testing) // A WorkManager that runs jobs at once, so a job can be driven to FAILED.
 }
 
 
-// Setup protobuf configuration, generating lite Java and Kotlin classes
-protobuf {
-    protoc {
-        artifact = libs.protobuf.protoc.get().toString()
-    }
-    generateProtoTasks {
-        all().forEach { task ->
-            task.builtins {
-                // register(name) rather than "by registering": the delegate form is deprecated in
-                // Gradle 9 and goes away in 10.
-                register("java") {
-                    option("lite")
-                }
-                register("kotlin") {
-                    option("lite")
-                }
-            }
-        }
-    }
-}
-
-tasks.withType<Test> {
+tasks.withType<Test>().configureEach {
     useJUnitPlatform()
     testLogging {
         events("passed", "failed", "skipped")
         showStandardStreams = true
     }
-}
-
-// The android-junit5 plugin drove this before. It configured the test tasks through
-// unitTestVariants, which AGP 9 removed, so it stopped discovering anything at all while still
-// applying cleanly. Every unit test here is JUnit 5 and every instrumented test is JUnit 4, so
-// plain Gradle covers it and the plugin is gone.
-tasks.withType<Test>().configureEach {
-    useJUnitPlatform()
 }

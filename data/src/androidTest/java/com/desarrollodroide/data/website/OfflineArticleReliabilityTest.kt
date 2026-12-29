@@ -106,6 +106,47 @@ class OfflineArticleReliabilityTest {
     }
 
     @Test
+    fun removingCopiesCancelsQueuedRefreshesAndKeepsTheBookmarks() = runBlocking {
+        WorkManagerTestInitHelper.initializeTestWorkManager(
+            context,
+            Configuration.Builder().setExecutor(SynchronousExecutor())
+                .setTaskExecutor(SynchronousExecutor()).build(),
+        )
+        val work = WorkManager.getInstance(context)
+        val articles = OfflineArticles(database, work)
+        val first = createBookmark()
+        val secondUrl = "https://example.com/second"
+        LocalBookmarkLibrary(database, ErrorHandlerImpl()).add(
+            Bookmark.mock().copy(url = secondUrl, title = secondUrl, hasContent = false, tags = emptyList()),
+        )
+        val bookmarks = database.bookmarksDao()
+        val second = bookmarks.getAll().first().single { it.url == secondUrl }.id
+
+        suspend fun queueRefresh(id: Int, url: String) {
+            bookmarks.setArticleRequest(id, url, "saved-$id")
+            storeArticle(database, id, "saved-$id", url, "<p>Existing offline copy</p>")
+            articles.download(id)
+        }
+
+        suspend fun assertRemoved(id: Int) {
+            assertEquals(null, database.bookmarkHtmlDao().getBookmarkHtml(id))
+            val bookmark = requireNotNull(bookmarks.getBookmarkById(id))
+            assertEquals(null, bookmark.articleRequestKey)
+            assertEquals(false, bookmark.hasContent)
+            val jobs = work.getWorkInfosForUniqueWork("offline-article-$id").get(5, TimeUnit.SECONDS)
+            assertEquals(WorkInfo.State.CANCELLED, jobs.single().state)
+        }
+
+        queueRefresh(first, url)
+        queueRefresh(second, secondUrl)
+        articles.remove(first)
+        assertRemoved(first)
+        assertTrue(database.bookmarkHtmlDao().getBookmarkHtml(second) != null)
+        articles.removeAll()
+        assertRemoved(second)
+    }
+
+    @Test
     fun temporaryDisconnectRetriesAndFailedRefreshKeepsTheLastGoodCopy() = runBlocking {
         val id = createBookmark()
         val dao = database.bookmarksDao()
@@ -120,6 +161,12 @@ class OfflineArticleReliabilityTest {
             .setInputData(data).build()
         assertEquals(ListenableWorker.Result.retry(), firstAttempt.runDownload(database, client))
         assertEquals("<p>Existing offline copy</p>", database.bookmarkHtmlDao().getBookmarkHtml(id)?.readableContentHtml)
+        val unsupported = WebsiteMetadataClient(OkHttpClient.Builder().addInterceptor {
+            throw UnsupportedWebsiteAddress()
+        }.build())
+        val blockedAttempt = TestListenableWorkerBuilder.from(context, OfflineArticleWorker::class.java)
+            .setInputData(data).build()
+        assertEquals(ListenableWorker.Result.failure(), blockedAttempt.runDownload(database, unsupported))
         val lastAttempt = TestListenableWorkerBuilder.from(context, OfflineArticleWorker::class.java)
             .setRunAttemptCount(4).setInputData(data).build()
         assertEquals(ListenableWorker.Result.failure(), lastAttempt.runDownload(database, client))
@@ -134,6 +181,39 @@ class OfflineArticleReliabilityTest {
         assertEquals(ListenableWorker.Result.success(), resumedAttempt.runDownload(database, restored))
         assertTrue(database.bookmarkHtmlDao().getBookmarkHtml(id)?.readableContentHtml.orEmpty()
             .contains("network connection is restored"))
+    }
+
+    @Test
+    fun metadataSkipsNonRasterImageResponsesAndUsesTheNextCandidate() = runBlocking {
+        val png = java.util.Base64.getDecoder().decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jC6sAAAAASUVORK5CYII=",
+        )
+        val client = WebsiteMetadataClient(OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            val body = if (request.url.encodedPath.endsWith(".svg")) {
+                "<svg/>".toResponseBody("image/svg+xml".toMediaType())
+            } else {
+                png.toResponseBody("image/png".toMediaType())
+            }
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body(body).build()
+        }.build())
+        val id = createBookmark()
+        val dao = database.bookmarksDao()
+        dao.setMetadataKey(id, url, "picture")
+        val row = requireNotNull(dao.getBookmarkById(id))
+        val metadata = client.metadata(org.jsoup.Jsoup.parse(
+            """<meta property="og:image" content="/broken.svg"><link rel="icon" href="/working.png">""", url,
+        ))
+        try {
+            saveWebsiteMetadata(context, dao, row, "picture", client, metadata)
+            val file = java.io.File(java.net.URI(requireNotNull(dao.getBookmarkById(id)).imageURL))
+            assertEquals(context.filesDir.canonicalFile, file.canonicalFile.parentFile)
+            assertTrue(file.readBytes().contentEquals(png))
+        } finally {
+            LocalBookmarkLibrary(database, ErrorHandlerImpl(),
+                thumbnails = BookmarkThumbnails(context.filesDir, context.cacheDir)).delete(id)
+        }
     }
 
     private suspend fun createBookmark(): Int {

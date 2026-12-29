@@ -7,7 +7,7 @@ interface CrashHandler {
 
     companion object {
         fun create(settingsPreferenceDataSource: SettingsPreferenceDataSource): CrashHandler {
-            return CrashHandlerImpl(settingsPreferenceDataSource).also { handler ->
+            return CrashHandlerImpl { settingsPreferenceDataSource.setLastCrashLog(it) }.also { handler ->
                 Thread.setDefaultUncaughtExceptionHandler(handler)
             }
         }

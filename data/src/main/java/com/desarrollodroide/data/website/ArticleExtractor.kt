@@ -1,6 +1,7 @@
 package com.desarrollodroide.data.website
 
 import com.desarrollodroide.data.backup.BookmarkFiles
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -11,12 +12,16 @@ import org.jsoup.nodes.Node
 import org.jsoup.nodes.TextNode
 import org.jsoup.safety.Cleaner
 import org.jsoup.safety.Safelist
+import org.jsoup.select.NodeVisitor
 import java.util.Base64
+import java.util.concurrent.atomic.AtomicInteger
 
 internal object ArticleExtractor {
     private val articleSafelist = Safelist.relaxed()
         .addTags("figure", "figcaption", "article", "section", "time")
         .removeAttributes(":all", "class", "style", "id")
+        .addAttributes(":all", "dir", "lang")
+        .addAttributes("ol", "start")
         .removeProtocols("a", "href", "ftp", "mailto")
         .removeProtocols("img", "src", "http")
 
@@ -27,23 +32,39 @@ internal object ArticleExtractor {
 
     suspend fun extractOffline(document: Document, loadImage: suspend (HttpUrl) -> ByteArray?): String {
         val article = article(document)
-        val images = article.select("img").map { it to it.attr("src") }
-        images.forEach { (image, _) -> image.removeAttr("src") }
-        var space = BookmarkFiles.MAX_ARTICLE - article.checkedHtml().toByteArray().size
-        val seen = mutableSetOf<HttpUrl>()
-        withTimeoutOrNull(12_000) {
-            for ((image, source) in images) {
-                if (seen.size >= 8 || space <= 0) break
-                val url = source.toHttpUrlOrNull() ?: continue
-                if (!seen.add(url)) continue
-                val bytes = loadImage(url) ?: continue
-                val mime = staticArticleImageMime(bytes) ?: continue
-                if (bytes.size > MAX_STATIC_ARTICLE_IMAGE_BYTES) continue
-                val embedded = "data:$mime;base64," + Base64.getEncoder().encodeToString(bytes)
-                val addedBytes = embedded.length + " src=\"\"".length
-                if (addedBytes > space) continue
-                image.attr("src", embedded)
-                space -= addedBytes
+        val images = article.select("img").mapNotNull { image ->
+            val url = image.attr("src").toHttpUrlOrNull()
+            image.removeAttr("src")
+            url?.let { image to it }
+        }.distinctBy { it.second }.take(8)
+        if (images.isNotEmpty()) {
+            var space = BookmarkFiles.MAX_ARTICLE - article.checkedHtml().toByteArray().size
+            if (space > 0) {
+                val embeddedImages = arrayOfNulls<String>(images.size)
+                val nextImage = AtomicInteger()
+                withTimeoutOrNull(12_000) {
+                    // Three workers overlap slow hosts. Apply completed results in document order.
+                    repeat(minOf(3, images.size)) {
+                        launch {
+                            while (true) {
+                                val index = nextImage.getAndIncrement()
+                                if (index >= images.size) break
+                                val bytes = loadImage(images[index].second) ?: continue
+                                if (bytes.size > MAX_STATIC_ARTICLE_IMAGE_BYTES) continue
+                                val mime = staticArticleImageMime(bytes) ?: continue
+                                embeddedImages[index] = "data:$mime;base64," + Base64.getEncoder().encodeToString(bytes)
+                            }
+                        }
+                    }
+                }
+                images.forEachIndexed { index, (image, _) ->
+                    val embedded = embeddedImages[index] ?: return@forEachIndexed
+                    val addedBytes = embedded.length + " src=\"\"".length
+                    if (addedBytes <= space) {
+                        image.attr("src", embedded)
+                        space -= addedBytes
+                    }
+                }
             }
         }
         article.select("img:not([src])").remove()
@@ -53,33 +74,47 @@ internal object ArticleExtractor {
 
     private fun article(document: Document): Element {
         val page = document.clone()
+        page.select("footer").forEach { footer ->
+            if (footer.closest("article, [role=article], blockquote") != null) {
+                footer.tagName("div").removeAttr("role")
+            } else footer.remove()
+        }
+        page.select(".katex > .katex-mathml + .katex-html").forEach {
+            it.previousElementSibling()?.remove()
+        }
+        page.select("[aria-hidden=true]").forEach {
+            if (it.closest(".katex-html, .MathJax, mjx-container") == null) it.remove()
+        }
         page.select(
-            "nav, aside, footer, form, script, style, noscript, iframe, button, " +
-                "[hidden], [aria-hidden=true], [role=navigation], [role=complementary], " +
+            "nav, aside, form, script, style, noscript, iframe, button, " +
+                "[hidden], [role=navigation], [role=complementary], " +
                 "[role=banner], [role=contentinfo], [role=dialog], [role=button], " +
                 ".share-buttons, .social-share, .related-articles, .related-posts, " +
                 ".newsletter-signup, .cookie-banner, .advertisement, .adsbygoogle, " +
                 ".more-to-explore, .article-tease, .article-bottom-email-signup, " +
-                ".article-share-container, .feedback-solicitation, .j-icon, .jstor-logo, .entry-tags",
+                ".article-share-container, .feedback-solicitation, .j-icon, .jstor-logo, .entry-tags, " +
+                ".comments, #comments, .comment-list, .comments-area, #disqus_thread, .link-directory",
         ).remove()
-        val preferred = listOf(
-            "[itemprop~=articleBody], .entry-content, .post-content, .article-body",
-            "article, [role=article]",
-            "main, [role=main]",
-        ).firstNotNullOfOrNull { selector ->
-            page.select(selector).maxByOrNull(::readableLength)?.takeIf { readableLength(it) >= MIN_TEXT }
+        page.select("ul, ol").forEach { list ->
+            if (list.parent()?.closest("ul, ol") != null ||
+                list.closest("$bodySelector, $articleSelector") != null
+            ) return@forEach
+            val links = list.select("a[href]")
+            val textLength = list.text().length
+            if (links.size >= 8 && links.sumOf { it.text().length } > textLength * 0.85) list.remove()
         }
-        val content = preferred ?: page.body()
+        val content = selectContent(page.body()) ?: throw WebsiteUnavailable()
 
         val isolated = Document.createShell(page.baseUri())
         isolated.body().appendChild(content.clone())
-        val coverUrl = page.selectFirst("meta[property=og:image]")?.absUrl("content")
-        val cover = coverUrl?.takeIf(String::isNotBlank)?.let { url ->
-            page.select("img.wp-post-image, .featured-img-container img").firstOrNull {
-                it.absUrl("src") == url && it !in content.select("img")
+        val coverUrls = page.socialImageUrls().toSet()
+        val contentImages = content.select("img").toSet()
+        val cover = if (coverUrls.isEmpty()) null else {
+            page.select("img.wp-post-image, .featured-img-container img").firstOrNull { image ->
+                image !in contentImages && imageSources(image).any { it in coverUrls }
             }
         }
-        if (cover != null && preferred != null) {
+        if (cover != null && content != page.body()) {
             val figure = isolated.body().prependElement("figure")
             figure.appendChild(cover.clone())
             cover.closest("figure, .featured-img-container")
@@ -88,24 +123,23 @@ internal object ArticleExtractor {
                 }
         }
         isolated.body().select("img").forEach { image ->
-            val source = sequenceOf("data-src", "data-lazy-src", "data-original", "src")
-                .map { image.absUrl(it) }
-                .mapNotNull { it.toHttpUrlOrNull()?.takeIf(::isWebsiteUrl) }
-                .firstOrNull()
-            val isSmall = listOf("width", "height").any {
+            val dimensionsAreTiny = listOf("width", "height").any {
                 image.attr(it).toIntOrNull()?.let { dimension -> dimension in 1..47 } == true
             }
-            val isDecoration = image.classNames().any {
-                it.lowercase() in decorativeImageClasses
+            val isDecoration = image.classNames().any { it.lowercase() in decorativeImageClasses }
+            val responsive = responsiveSources(image)
+            val source = if (dimensionsAreTiny) responsive.firstOrNull() else imageSources(image, responsive).firstOrNull()
+            if (source == null || isDecoration) {
+                image.remove()
+            } else {
+                if (dimensionsAreTiny) image.removeAttr("width").removeAttr("height")
+                image.attr("src", source.toString()).sanitizeImageDimensions()
             }
-            if (source == null || isSmall || isDecoration ||
-                source.encodedPath.lowercase().endsWith(".gif")
-            ) image.remove() else image.attr("src", source.toString()).removeAttr("width").removeAttr("height")
         }
         val cleaned = Cleaner(articleSafelist).clean(isolated).body()
         cleaned.ownerDocument()?.outputSettings()?.prettyPrint(false)
         cleaned.tidyArticleBlocks()
-        if (readableLength(cleaned) < MIN_TEXT) throw WebsiteUnavailable()
+        if (selectContent(cleaned) == null) throw WebsiteUnavailable()
         return cleaned
     }
 
@@ -119,17 +153,107 @@ internal object ArticleExtractor {
             .removeProtocols("img", "src", "https")
             .addProtocols("img", "src", "data")
         val cleaned = Cleaner(policy).clean(source).body()
+        cleaned.ownerDocument()?.outputSettings()?.prettyPrint(false)
         cleaned.retainStaticImages()
         return cleaned.html()
     }
 
-    private fun readableLength(element: Element): Int {
-        val blocks = "p, li, pre, blockquote, dd, td, div"
-        return element.select(blocks).sumOf { block ->
-            if (block.children().none { it.isBlock }) block.text().length
-            else block.ownText().length
+    private val bodySelector = "[itemprop~=articleBody], .entry-content, .post-content, .article-body"
+    private val articleSelector = "article, [role=article]"
+    private val mainSelector = "main, [role=main]"
+
+    private fun selectContent(root: Element): Element? {
+        val candidates = (root.select("$bodySelector, $articleSelector, $mainSelector") + root).toSet()
+        val offsets = mutableMapOf<Element, Pair<Int, Int>>()
+        var prose = 0
+        var linked = 0
+        var linkDepth = 0
+        var best: Element? = null
+        var bestScore = 0.0
+        // Count each text node once, including inline markup and bare article text.
+        root.traverse(object : NodeVisitor {
+            override fun head(node: Node, depth: Int) {
+                if (node is Element) {
+                    if (node.normalName() == "a") linkDepth++
+                    if (node in candidates) offsets[node] = prose to linked
+                } else if (node is TextNode) {
+                    val length = node.text().trim().length
+                    if (linkDepth > 0) linked += length else prose += length
+                }
+            }
+
+            override fun tail(node: Node, depth: Int) {
+                if (node !is Element) return
+                if (node.normalName() == "a") linkDepth--
+                val (startingProse, startingLinks) = offsets.remove(node) ?: return
+                val textLength = prose - startingProse
+                if (textLength < MIN_TEXT) return
+                val linkLength = linked - startingLinks
+                if (linkLength > textLength * 2) return
+                // A surrounding main or body often repeats most of this candidate's score,
+                // plus a teaser or byline from a sibling. Give the narrower container room to win.
+                val preference = when {
+                    node.`is`(bodySelector) -> 1.80
+                    node.`is`(articleSelector) -> 1.65
+                    node.`is`(mainSelector) -> 1.05
+                    else -> 1.0
+                }
+                val score = preference * textLength * (textLength.toDouble() / (textLength + linkLength))
+                if (score > bestScore) {
+                    best = node
+                    bestScore = score
+                }
+            }
+        })
+        return best
+    }
+
+    private fun imageSources(image: Element, responsive: List<HttpUrl> = responsiveSources(image)): Sequence<HttpUrl> =
+        sequenceOf("data-src", "data-lazy-src", "data-original").mapNotNull { image.staticImageUrl(image.attr(it)) } +
+            responsive.asSequence() + listOfNotNull(image.staticImageUrl(image.attr("src"))).asSequence()
+
+    private fun responsiveSources(image: Element): List<HttpUrl> {
+        val sources = image.parent()?.takeIf { it.normalName() == "picture" }
+            ?.children()?.filter { it.normalName() == "source" }.orEmpty()
+        return (listOf(image) + sources).flatMap { element ->
+            listOf("data-srcset", "srcset").flatMap { attribute ->
+                parseSrcset(element, element.attr(attribute))
+            }
+        }.sortedWith(compareBy<Pair<HttpUrl, Int>> { (it.second > 1200) }
+            .thenBy { if (it.second > 1200) it.second else -it.second })
+            .map { it.first }.distinct()
+    }
+
+    private fun parseSrcset(element: Element, value: String): List<Pair<HttpUrl, Int>> = buildList {
+        var index = 0
+        while (index < value.length) {
+            while (index < value.length && (value[index].isWhitespace() || value[index] == ',')) index++
+            val urlStart = index
+            while (index < value.length && !value[index].isWhitespace()) index++
+            val urlToken = value.substring(urlStart, index)
+            var size = 1
+            if (!urlToken.endsWith(',')) {
+                val descriptorStart = index
+                while (index < value.length && value[index] != ',') index++
+                val descriptor = value.substring(descriptorStart, index).trim()
+                size = when {
+                    descriptor.endsWith("w") -> descriptor.dropLast(1).toIntOrNull() ?: 0
+                    descriptor.endsWith("x") -> descriptor.dropLast(1).toFloatOrNull()
+                        ?.takeIf { it.isFinite() && it > 0f }?.let { (it * 600).toInt() } ?: 0
+                    descriptor.isEmpty() -> 1
+                    else -> 0
+                }
+            }
+            if (size > 0) element.staticImageUrl(urlToken.trimEnd(','))?.let { add(it to size) }
         }
     }
+
+    private fun Element.staticImageUrl(value: String): HttpUrl? =
+        if (value.isBlank()) null else (value.toHttpUrlOrNull() ?: baseUri().toHttpUrlOrNull()?.resolve(value))
+            ?.takeIf {
+                val extension = it.encodedPath.substringAfterLast('.', "").lowercase()
+                isWebsiteUrl(it) && extension !in setOf("gif", "svg", "svgz", "avif")
+            }
 
     private const val MIN_TEXT = 120
     private val decorativeImageClasses = setOf("logo", "icon", "emoji", "avatar", "tracking-pixel", "ad-image")
@@ -164,14 +288,25 @@ internal const val MAX_STATIC_ARTICLE_IMAGE_BYTES = 96 * 1024
 private fun Element.retainStaticImages() {
     select("img").forEach { image ->
         if (decodeStaticArticleImage(image.attr("src")) == null) image.remove()
-        else listOf("srcset", "sizes").forEach(image::removeAttr)
+        else image.removeAttr("srcset").removeAttr("sizes").sanitizeImageDimensions()
+    }
+}
+
+private fun Element.sanitizeImageDimensions() {
+    val width = attr("width").toIntOrNull()
+    val height = attr("height").toIntOrNull()
+    if (width != null && height != null && isSupportedArticleImageSize(width, height)) {
+        attr("width", width.toString())
+        attr("height", height.toString())
+    } else {
+        removeAttr("width").removeAttr("height")
     }
 }
 
 fun decodeStaticArticleImage(source: String): ByteArray? {
     val header = source.substringBefore(',')
     if (header !in setOf("data:image/jpeg;base64", "data:image/png;base64", "data:image/webp;base64") ||
-        source.length > header.length + 1 + MAX_STATIC_ARTICLE_IMAGE_BYTES * 4 / 3
+        source.length > header.length + 1 + ((MAX_STATIC_ARTICLE_IMAGE_BYTES + 2) / 3) * 4
     ) return null
     val bytes = try {
         Base64.getDecoder().decode(source.substringAfter(',', ""))
@@ -179,7 +314,7 @@ fun decodeStaticArticleImage(source: String): ByteArray? {
         return null
     }
     return bytes.takeIf {
-        it.isNotEmpty() && staticArticleImageMime(it) == header.substringAfter("data:").substringBefore(';')
+        it.size in 1..MAX_STATIC_ARTICLE_IMAGE_BYTES && staticArticleImageMime(it) == header.substringAfter("data:").substringBefore(';')
     }
 }
 
@@ -200,8 +335,12 @@ internal fun staticArticleImageMime(bytes: ByteArray): String? {
         }
         "image/webp" -> {
             // VP8X marks animated WebP with bit 1 in the feature byte.
-            if (bytes.size < 21 || (bytes[15] == 'X'.code.toByte() && bytes[20].toInt() and 2 != 0)) null
-            else "image/webp"
+            if (bytes.size < 20) return null
+            when (String(bytes, 12, 4, Charsets.US_ASCII)) {
+                "VP8X" -> "image/webp".takeIf { bytes.size >= 21 && bytes[20].toInt() and 2 == 0 }
+                "VP8 ", "VP8L" -> "image/webp"
+                else -> null
+            }
         }
         else -> null
     }
@@ -212,7 +351,7 @@ private val listenDuration = Regex("[0-9]+[ -]min(?:ute)?s? listen", RegexOption
 
 private fun Element.tidyArticleBlocks() {
     select("p, h1, h2, h3, h4, h5, h6, figure").filter {
-        it.text().replace("\u00a0", "").isBlank() && it.selectFirst("img, video, audio") == null
+        it.text().all { character -> character.isWhitespace() || character in "\u200b\u200c\u200d\ufeff" } && it.selectFirst("img, video, audio") == null
     }.forEach(Element::remove)
 
     val headings = "h1, h2, h3, h4, h5, h6"

@@ -1,5 +1,6 @@
 package com.desarrollodroide.pagekeeper.ui.theme
 
+import com.desarrollodroide.pagekeeper.extensions.findActivity
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
@@ -14,7 +15,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.core.view.WindowCompat
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.runtime.SideEffect
-import android.app.Activity
 import androidx.compose.ui.platform.LocalContext
 
 private val lightColors = lightColorScheme(
@@ -128,7 +128,7 @@ fun ShioriTheme(
     if (!view.isInEditMode) {
         val darkIcons = !darkTheme
         SideEffect {
-            val window = (view.context as Activity).window
+            val window = view.context.findActivity()?.window ?: return@SideEffect
             WindowCompat.getInsetsController(window, view).apply {
                 isAppearanceLightStatusBars = darkIcons
                 isAppearanceLightNavigationBars = darkIcons

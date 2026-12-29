@@ -21,7 +21,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
-import java.io.File
 import java.io.IOException
 import java.util.UUID
 
@@ -33,6 +32,10 @@ class WebsiteMetadataQueue(private val workManager: WorkManager) {
             .build()
         workManager.enqueueUniqueWork("website-metadata-$key", ExistingWorkPolicy.KEEP, request)
         return request.id
+    }
+
+    fun cancel(key: String) {
+        workManager.cancelUniqueWork("website-metadata-$key")
     }
 
     fun outcome(id: UUID) = flow {
@@ -57,6 +60,8 @@ class WebsiteMetadataWorker(context: Context, params: WorkerParameters) :
             Result.success()
         } catch (_: WebsiteUnavailable) {
             Result.failure()
+        } catch (_: UnsupportedWebsiteAddress) {
+            Result.failure()
         } catch (_: IOException) {
             if (runAttemptCount < 2) Result.retry() else Result.failure()
         }
@@ -71,37 +76,26 @@ internal suspend fun saveWebsiteMetadata(
     client: WebsiteMetadataClient,
     metadata: WebsiteMetadata,
 ) {
-    var image: File? = null
-    var applied = false
+    val thumbnails = BookmarkThumbnails(context.filesDir, context.cacheDir)
+    var image: String? = null
+    var previousImage: String? = null
     try {
         for (candidate in metadata.images) {
             currentCoroutineContext().ensureActive()
             try {
                 val bytes = client.image(candidate) ?: continue
-                image = File(context.cacheDir, "website-${UUID.randomUUID()}.img")
-                image.writeBytes(bytes)
+                if (rasterImageMime(bytes) == null) continue
+                image = thumbnails.write(bytes)
                 break
             } catch (_: IOException) {
-                image?.delete()
-                image = null
             } catch (_: WebsiteUnavailable) {
                 continue
             }
         }
         currentCoroutineContext().ensureActive()
-        applied = bookmarks.applyWebsiteMetadata(
-            row.id, key, metadata.title, metadata.description, image?.toURI()?.toString(),
-        ) != 0
-        if (applied && image != null) {
-            row.imageURL.takeIf { it.startsWith("file:") }?.let {
-                val previous = File(android.net.Uri.parse(it).path.orEmpty())
-                if (previous.parentFile == context.cacheDir && previous.name.startsWith("website-")) {
-                    previous.delete()
-                }
-            }
-        }
+        previousImage = bookmarks.replaceWebsiteMetadata(row.id, key, metadata.title, metadata.description, image)
     } finally {
-        if (!applied) image?.delete()
+        image?.let { thumbnails.deleteUnreferenced(bookmarks, listOfNotNull(it, previousImage, row.imageURL)) }
     }
 }
 

@@ -5,15 +5,12 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.room.Room
 import androidx.test.platform.app.InstrumentationRegistry
 import com.desarrollodroide.data.helpers.ThemeMode
-import com.desarrollodroide.data.local.datastore.HideTagSerializer
-import com.desarrollodroide.data.local.datastore.RememberUserPreferencesSerializer
-import com.desarrollodroide.data.local.datastore.SystemPreferencesSerializer
-import com.desarrollodroide.data.local.datastore.UserPreferencesSerializer
 import com.desarrollodroide.data.local.preferences.SettingsPreferencesDataSourceImpl
 import com.desarrollodroide.data.local.room.database.BookmarksDatabase
 import com.desarrollodroide.data.mapper.toDomainModel
 import com.desarrollodroide.data.repository.ErrorHandlerImpl
 import com.desarrollodroide.data.repository.LocalBookmarkLibrary
+import com.desarrollodroide.data.website.BookmarkThumbnails
 import com.desarrollodroide.data.website.storeArticle
 import com.desarrollodroide.model.Bookmark
 import com.desarrollodroide.model.Tag
@@ -41,7 +38,7 @@ class LibraryBackupTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val target = Room.inMemoryDatabaseBuilder(context, BookmarksDatabase::class.java).build()
         try {
-            val backup = LibraryBackup(target, preferences(folder, scope), folder)
+            val backup = LibraryBackup(target, preferences(folder, scope), folder, BookmarkThumbnails(folder, folder))
             for (size in listOf(100, 1_000, 5_000)) {
                 val records = (1..size).map { index ->
                     PortableBookmark(
@@ -91,8 +88,8 @@ class LibraryBackupTest {
             val targetFolder = File(folder, "target").apply { mkdir() }
             val sourcePreferences = preferences(sourceFolder, scope)
             val targetPreferences = preferences(targetFolder, scope)
-            val writer = LibraryBackup(source, sourcePreferences, sourceFolder)
-            val reader = LibraryBackup(target, targetPreferences, targetFolder)
+            val writer = LibraryBackup(source, sourcePreferences, sourceFolder, BookmarkThumbnails(sourceFolder, sourceFolder))
+            val reader = LibraryBackup(target, targetPreferences, targetFolder, BookmarkThumbnails(targetFolder, targetFolder))
             val url = "https://example.com/article"
             val imageData = Base64.getDecoder().decode(PNG)
             val article = """<p>Text saved offline.</p><img src="data:image/png;base64,$PNG">"""
@@ -107,7 +104,7 @@ class LibraryBackupTest {
             source.bookmarksDao().setArticleRequest(record.id, record.url, "request")
             storeArticle(source, record.id, "request", record.url, article)
             val hidden = source.tagDao().getAllTags().first().single().toDomainModel()
-            sourceLibrary.createTag("", "", "Unused").first()
+            sourceLibrary.createTag("Unused").first()
             sourcePreferences.setHideTag(hidden)
             sourcePreferences.setCompactView(true)
             sourcePreferences.setAutoDownloadArticles(false)
@@ -118,25 +115,29 @@ class LibraryBackupTest {
             val plan = reader.prepare { output.toByteArray().inputStream() }
             assertTrue(plan.canReplace)
             val targetLibrary = LocalBookmarkLibrary(target, ErrorHandlerImpl())
+            val deletedThumbnail = File(targetFolder, "website-already-evicted.img")
             targetLibrary.add(bookmark.copy(
                 url = "$url#other", title = "Keep this title", tags = listOf(Tag(-1, "Local")),
-                imageURL = "", hasContent = true,
+                imageURL = deletedThumbnail.toURI().toString(), hasContent = true,
             ))
             targetLibrary.add(bookmark.copy(url = "https://example.org/", title = "Keep this bookmark", tags = emptyList(), imageURL = ""))
             assertEquals(BookmarkImportResult(0, 1, 0), reader.restore(plan, replace = false))
             assertEquals(BookmarkImportResult(0, 1, 0), reader.restore(plan, replace = false))
             val merged = target.bookmarksDao().getAll().first().single { it.url.startsWith(url) }
             assertEquals("Keep this title", merged.title)
-            assertEquals(setOf("Local", "Reading"), merged.tags.map { it.name }.toSet())
+            assertEquals(setOf("Local", "Reading"), target.bookmarksDao().getBookmarkWithTags(merged.id)!!.tags.map { it.name }.toSet())
             assertEquals(2, target.bookmarksDao().getAll().first().size)
             assertTrue(target.bookmarkHtmlDao().getBookmarkHtml(merged.id)?.readableContentHtml.orEmpty().contains(PNG))
-            assertArrayEquals(imageData, File(URI(merged.imageURL)).readBytes())
+            val previousThumbnail = File(URI(merged.imageURL))
+            assertArrayEquals(imageData, previousThumbnail.readBytes())
 
             assertEquals(BookmarkImportResult(1, 0, 0), reader.restore(plan, replace = true))
             val restored = target.bookmarksDao().getAll().first().single()
             assertEquals("Source title", restored.title)
+            assertTrue("The replaced thumbnail should be removed", !previousThumbnail.exists())
+            assertArrayEquals(imageData, File(URI(restored.imageURL)).readBytes())
             assertEquals(setOf("Reading", "Unused"), target.tagDao().getAllTags().first().map { it.name }.toSet())
-            assertEquals(restored.tags.single().id, targetPreferences.hideTagFlow.first()?.id)
+            assertEquals(target.bookmarksDao().getBookmarkWithTags(restored.id)!!.tags.single().id, targetPreferences.hideTagFlow.first()?.id)
             assertTrue(targetPreferences.compactViewFlow.first())
             assertEquals(false, targetPreferences.autoDownloadArticlesFlow.first())
             assertEquals(ThemeMode.DARK, targetPreferences.getThemeMode())
@@ -173,14 +174,18 @@ class LibraryBackupTest {
                 """.trimIndent())
                 val bytes = ByteArrayOutputStream().apply {
                     BookmarkFiles.write(this, BookmarkFileFormat.ZIP, PortableLibrary(listOf(
-                        PortableBookmark(url = "https://example.com/first", title = "First", tags = listOf("New")),
+                        PortableBookmark(
+                            url = "https://example.com/first", title = "First", tags = listOf("New"),
+                            image = Base64.getDecoder().decode(PNG),
+                        ),
                         PortableBookmark(url = "https://example.com/reject", title = "Reject import"),
                     )))
                 }.toByteArray()
-                val backup = LibraryBackup(db, preferences(folder, scope), folder)
+                val backup = LibraryBackup(db, preferences(folder, scope), folder, BookmarkThumbnails(folder, folder))
                 val prepared = backup.prepare { bytes.inputStream() }
                 val failure = runCatching { backup.restore(prepared, replace = true) }.exceptionOrNull()
                 assertTrue("The injected write error should fail replacement", failure is android.database.sqlite.SQLiteException)
+                assertTrue(folder.listFiles().orEmpty().none { it.name.startsWith("website-") })
             } finally {
                 db.close()
             }
@@ -201,11 +206,10 @@ class LibraryBackupTest {
     }
 
     private fun preferences(folder: File, scope: CoroutineScope) = SettingsPreferencesDataSourceImpl(
-        dataStore = PreferenceDataStoreFactory.create(scope = scope) { File(folder, "user.preferences_pb") },
-        protoDataStore = DataStoreFactory.create(UserPreferencesSerializer, scope = scope) { File(folder, "session.pb") },
-        rememberUserProtoDataStore = DataStoreFactory.create(RememberUserPreferencesSerializer, scope = scope) { File(folder, "remember.pb") },
-        systemPreferences = DataStoreFactory.create(SystemPreferencesSerializer, scope = scope) { File(folder, "system.pb") },
-        hideTagDataStore = DataStoreFactory.create(HideTagSerializer, scope = scope) { File(folder, "tag.pb") },
+        PreferenceDataStoreFactory.create(
+            scope = scope,
+            produceFile = { File(folder, "portable.preferences_pb") },
+        ),
     )
 
     private companion object {

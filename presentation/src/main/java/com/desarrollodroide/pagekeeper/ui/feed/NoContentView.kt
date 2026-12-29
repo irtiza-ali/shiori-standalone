@@ -1,6 +1,5 @@
 package com.desarrollodroide.pagekeeper.ui.feed
 
-import com.desarrollodroide.pagekeeper.BuildConfig
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -48,15 +47,11 @@ fun NoContentView(
         modifier = modifier,
         icon = Icons.Outlined.BookmarkBorder,
         title = "No bookmarks yet",
-        body = if (BuildConfig.STANDALONE) {
+        body = run {
             "Share a link to Shiori Standalone from another app, or add one with the + button below."
-        } else if (canAdd) {
-            "Share a link to Shiori from any app, or add one with the + button below."
-        } else {
-            "Nothing has been saved on this server. Only an administrator's account can add bookmarks."
         },
         actionIcon = Icons.Outlined.Refresh,
-        actionLabel = if (BuildConfig.STANDALONE) null else "Refresh",
+        actionLabel = null,
         onAction = onRefresh,
     )
 }
@@ -96,17 +91,13 @@ private fun EmptyLibraryMessage(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        if (BuildConfig.STANDALONE) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(32.dp), tint = MaterialTheme.colorScheme.primary)
-        } else {
-            EmptyIllustration(icon = icon)
-        }
+        Icon(icon, contentDescription = null, modifier = Modifier.size(32.dp), tint = MaterialTheme.colorScheme.primary)
         Text(
-            modifier = Modifier.padding(top = if (BuildConfig.STANDALONE) 12.dp else 32.dp),
+            modifier = Modifier.padding(top = 12.dp),
             text = title,
             style = MaterialTheme.typography.headlineLarge,
-            fontSize = if (BuildConfig.STANDALONE) 24.sp else 32.sp,
-            lineHeight = if (BuildConfig.STANDALONE) 28.sp else 36.sp,
+            fontSize = 24.sp,
+            lineHeight = 28.sp,
             fontWeight = FontWeight.Black,
             letterSpacing = (-1).sp,
             color = MaterialTheme.colorScheme.onSurface,
@@ -123,7 +114,7 @@ private fun EmptyLibraryMessage(
             FilledTonalButton(
                 onClick = onAction,
                 modifier = Modifier
-                    .padding(top = if (BuildConfig.STANDALONE) 12.dp else 24.dp)
+                    .padding(top = 12.dp)
                     .height(48.dp),
                 shape = CircleShape,
             ) {

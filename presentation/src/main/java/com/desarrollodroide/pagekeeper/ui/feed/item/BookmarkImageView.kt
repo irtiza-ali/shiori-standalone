@@ -1,15 +1,13 @@
 package com.desarrollodroide.pagekeeper.ui.feed.item
 
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import coil3.request.ImageRequest
 import coil3.request.bitmapConfig
-import coil3.network.NetworkHeaders
-import coil3.network.httpHeaders
 import android.graphics.Bitmap
 import androidx.compose.material3.Icon
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -25,7 +23,6 @@ import org.koin.compose.koinInject
 @Composable
 fun BookmarkImageView(
     imageUrl: String,
-    token: String,
     modifier: Modifier = Modifier,
     contentScale: ContentScale,
     loadAsThumbnail: Boolean
@@ -33,17 +30,14 @@ fun BookmarkImageView(
     if (LocalInspectionMode.current) {
         Icon(
             imageVector = Icons.Default.Image,
-            contentDescription = "Placeholder image",
+            contentDescription = null,
             modifier = modifier
         )
     } else {
         val context = LocalContext.current
         val imageLoader = koinInject<ImageLoader>()
 
-        // A new token has to start the request again, and Coil does not count a request's headers as
-        // a change: a picture refused with the old session stayed blank with the new one. Those
-        // already loaded come back from memory.
-        val request = remember(context, imageUrl, token, loadAsThumbnail) {
+        val request = remember(context, imageUrl, loadAsThumbnail) {
             ImageRequest.Builder(context)
                 .data(imageUrl)
                 .bitmapConfig(Bitmap.Config.ARGB_8888)
@@ -58,19 +52,15 @@ fun BookmarkImageView(
                         size(Size(THUMBNAIL_PX, THUMBNAIL_PX))
                     }
                 }
-                .httpHeaders(
-                    NetworkHeaders.Builder().add("Authorization", "Bearer $token").build()
-                )
                 .build()
         }
-        key(token) {
             AsyncImage(
                 model = request,
-                contentDescription = "Bookmark image",
+                contentDescription = null,
                 imageLoader = imageLoader,
                 // Sizing belongs to the caller. The view used to append heightIn + fillMaxWidth,
                 // which overrode the 72dp box the compact row asks for.
-                modifier = modifier,
+                modifier = modifier.testTag(BookmarkImageTestTag),
                 alignment = Alignment.Center,
                 contentScale = contentScale,
                 alpha = 1.0f,
@@ -78,9 +68,10 @@ fun BookmarkImageView(
                 filterQuality = FilterQuality.Medium,
                 clipToBounds = true
             )
-        }
     }
 }
+
+internal const val BookmarkImageTestTag = "bookmark-image"
 
 /** Decode hint for the compact row's thumbnail, in pixels, generous enough for xxhdpi. */
 private const val THUMBNAIL_PX = 240

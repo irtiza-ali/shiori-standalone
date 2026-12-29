@@ -69,12 +69,12 @@ Use JDK 21 and Android SDK Platform 37. The SDK versions are in
 [`gradle.properties`](gradle.properties).
 
 ```sh
-./gradlew :presentation:assembleStandaloneDebug
+./gradlew :presentation:assembleDebug
 ```
 
-The debug APK is in `presentation/build/outputs/apk/standalone/debug/`.
-For a smaller test APK, run `./gradlew :presentation:assembleStandaloneMinified`.
-The optimized APK is in `presentation/build/outputs/apk/standalone/minified/`.
+The debug APK is in `presentation/build/outputs/apk/debug/`.
+For a smaller test APK, run `./gradlew :presentation:assembleMinified`.
+The optimized APK is in `presentation/build/outputs/apk/minified/`.
 It uses the debug signing key and can update a debug build signed with the same
 key.
 
@@ -82,9 +82,13 @@ The [release candidate notes](docs/release-candidate.md) list the test build,
 the compatibility matrix, and the checks required before a stable release.
 
 ```sh
-./gradlew :presentation:testStandaloneDebugUnitTest :data:testDebugUnitTest
+./gradlew :presentation:testDebugUnitTest :data:testDebugUnitTest :model:testDebugUnitTest
 python3 data/src/test/python/test_standalone_integrity.py
 ```
+
+Room v11 stores tags through bookmark associations and indexes normalized URLs.
+The upgrade keeps existing bookmark data and copies readable legacy settings
+into the existing Preferences DataStore. ZIP backups still use format v1.
 
 The host SQLite suite checks upgrade SQL and recovery after a writer exits abruptly.
 Run `./gradlew :data:connectedDebugAndroidTest` on a test device to exercise Room,
@@ -93,7 +97,7 @@ WorkManager, and library backup and restore on Android.
 ### Build a signed release
 
 Set these environment variables in your build environment and run
-`./gradlew :presentation:assembleStandaloneRelease`.
+`./gradlew :presentation:assembleRelease`.
 
 - `SHIORI_STANDALONE_KEYSTORE` points to the release keystore on disk.
 - `SHIORI_STANDALONE_STORE_PASSWORD`, `SHIORI_STANDALONE_KEY_ALIAS`, and

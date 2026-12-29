@@ -34,15 +34,12 @@ class FeedEmptyStateTest {
     val rule = createComposeRule()
 
     private val noopActions = FeedActions(
-        goToLogin = {},
         onBookmarkSelect = {},
         onRefreshFeed = {},
         onEditBookmark = {},
         onDeleteBookmark = {},
         onShareBookmark = {},
-        onBookmarkEpub = {},
-        onClickSync = {},
-        onClearError = {},
+        onFetchDetails = {},
     )
 
     /** Never completes, so the pager stays in its initial Loading state. */
@@ -70,8 +67,6 @@ class FeedEmptyStateTest {
             FeedView(
                 actions = noopActions,
                 viewType = BookmarkViewType.FULL,
-                serverURL = "",
-                token = "",
                 bookmarksPagingItems = items,
                 tagToHide = null,
                 showOnlyHiddenTag = false,

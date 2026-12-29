@@ -1,6 +1,5 @@
 package com.desarrollodroide.pagekeeper.ui.feed
 
-import com.desarrollodroide.pagekeeper.BuildConfig
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -51,7 +50,6 @@ import com.desarrollodroide.model.Bookmark
 import com.desarrollodroide.model.Tag
 import com.desarrollodroide.pagekeeper.ui.feed.item.BookmarkActions
 import com.desarrollodroide.pagekeeper.ui.feed.item.BookmarkItem
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -59,43 +57,40 @@ import kotlinx.coroutines.launch
 fun FeedContent(
     actions: FeedActions,
     viewType: BookmarkViewType,
-    serverURL: String,
-    token: String,
     bookmarksPagingItems: LazyPagingItems<Bookmark>,
     tagToHide: Tag?,
     showOnlyHiddenTag: Boolean,
     selectedIds: Set<Int> = emptySet(),
-    refreshingIds: Set<Int> = emptySet(),
-    settledIds: Set<Int> = emptySet(),
 ) {
-    val refreshCoroutineScope = rememberCoroutineScope()
-    var isRefreshing by remember { mutableStateOf(false) }
+    val isRefreshing = run {
+        bookmarksPagingItems.loadState.refresh is LoadState.Loading
+    }
+    val isSelectionMode = selectedIds.isNotEmpty()
+    val bookmarkActions = remember(actions) {
+        BookmarkActions(
+            onClickEdit = actions.onEditBookmark?.let { edit -> { getBookmark -> edit(getBookmark()) } },
+            onClickDelete = actions.onDeleteBookmark?.let { delete -> { getBookmark -> delete(getBookmark()) } },
+            onClickShare = { actions.onShareBookmark(it()) },
+            onClickBookmark = { actions.onBookmarkSelect(it()) },
+            onFetchDetails = actions.onFetchDetails?.let { sync -> { getBookmark -> sync(getBookmark()) } },
+            onClickCategory = actions.onClickTag,
+        )
+    }
     val gridState = rememberLazyStaggeredGridState()
     val pullToRefreshState = rememberPullToRefreshState()
 
-    LaunchedEffect(bookmarksPagingItems.loadState.refresh) {
-        if (bookmarksPagingItems.loadState.refresh is LoadState.NotLoading && isRefreshing) {
+    // Appended pages leave the leading bookmark unchanged.
+    val itemCount = bookmarksPagingItems.itemCount
+    val firstBookmarkId = if (itemCount > 0) bookmarksPagingItems.peek(0)?.id else null
+    var previousItemCount by remember { mutableIntStateOf(itemCount) }
+    var previousFirstId by remember { mutableStateOf(firstBookmarkId) }
+    LaunchedEffect(itemCount, firstBookmarkId) {
+        val addedAtStart = itemCount > previousItemCount &&
+            firstBookmarkId != null && previousFirstId != null && firstBookmarkId != previousFirstId
+        previousItemCount = itemCount
+        previousFirstId = firstBookmarkId
+        if (addedAtStart && gridState.firstVisibleItemIndex <= 1) {
             gridState.animateScrollToItem(0)
-            delay(100)
-            isRefreshing = false
-        }
-    }
-
-    // Scroll to top when a new bookmark is added (item count increases)
-    var previousItemCount by remember { mutableIntStateOf(bookmarksPagingItems.itemCount) }
-    LaunchedEffect(bookmarksPagingItems.itemCount) {
-        if (bookmarksPagingItems.itemCount > previousItemCount && previousItemCount > 0) {
-            gridState.animateScrollToItem(0)
-        }
-        previousItemCount = bookmarksPagingItems.itemCount
-    }
-
-    fun refreshBookmarks() {
-        refreshCoroutineScope.launch {
-            actions.onRefreshFeed.invoke()
-            isRefreshing = true
-            delay(1500)
-            isRefreshing = false
         }
     }
 
@@ -106,7 +101,7 @@ fun FeedContent(
     // Expressive shape-morphing loading indicator rather than the legacy arrow spinner.
     PullToRefreshBox(
         isRefreshing = isRefreshing,
-        onRefresh = ::refreshBookmarks,
+        onRefresh = actions.onRefreshFeed,
         state = pullToRefreshState,
         modifier = Modifier.fillMaxSize(),
         indicator = {
@@ -131,18 +126,6 @@ fun FeedContent(
         // its own content and the columns simply pack, so there is no line to be level with.
         val headerScrollConnection = LocalLibraryScrollConnection.current
         val toolbarScrollConnection = LocalToolbarScrollConnection.current
-        val syncBanner = LocalSyncBanner.current
-        // The banner is inserted as the first row, and the grid keeps the card that was at the top
-        // where it was, so a banner that appeared while the list sat at its start landed just
-        // above the screen: queue a delete or an edit offline and the bar that says so was out of
-        // sight. Only an add showed it, because a growing list scrolls to the top anyway. Index 1
-        // is that first card once the banner is in.
-        val bannerShown = syncBanner != null
-        LaunchedEffect(bannerShown) {
-            if (bannerShown && gridState.firstVisibleItemIndex <= 1) {
-                gridState.animateScrollToItem(0)
-            }
-        }
         LazyVerticalStaggeredGrid(
             columns = StaggeredGridCells.Adaptive(minSize = 340.dp),
             state = gridState,
@@ -154,11 +137,6 @@ fun FeedContent(
             verticalItemSpacing = 12.dp,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            syncBanner?.let { banner ->
-                item(key = "sync-banner", span = StaggeredGridItemSpan.FullLine) {
-                    SyncBanner(state = banner)
-                }
-            }
             items(
                 count = bookmarksPagingItems.itemCount,
                 key = bookmarksPagingItems.itemKey { it.id },
@@ -166,30 +144,21 @@ fun FeedContent(
             ) { index ->
                 val bookmark = bookmarksPagingItems[index]
                 if (bookmark != null) {
+                    val getBookmark = remember(bookmark) { { bookmark } }
+                    val cardActions = remember(bookmark, bookmarkActions, isSelectionMode) {
+                        bookmarkActions.copy(
+                            onToggleSelection = { actions.onToggleSelection(bookmark) },
+                            onClickCategory = if (isSelectionMode) {
+                                { actions.onToggleSelection(bookmark) }
+                            } else bookmarkActions.onClickCategory,
+                        )
+                    }
                     BookmarkItem(
-                        getBookmark = { bookmark },
-                        serverURL = serverURL,
-                        token = token,
+                        getBookmark = getBookmark,
                         viewType = viewType,
                         isSelected = bookmark.id in selectedIds,
-                        isSelectionMode = selectedIds.isNotEmpty(),
-                        isRefreshing = bookmark.id in refreshingIds,
-                        hasSettledEmpty = bookmark.id in settledIds,
-                        actions = BookmarkActions(
-                            onClickEdit = actions.onEditBookmark?.let { edit -> { getBookmark -> edit(getBookmark()) } },
-                            onClickDelete = actions.onDeleteBookmark?.let { delete -> { getBookmark -> delete(getBookmark()) } },
-                            onClickShare = { getBookmark -> actions.onShareBookmark(getBookmark()) },
-                            onClickBookmark = { getBookmark -> actions.onBookmarkSelect(getBookmark()) },
-                            onClickEpub = { getBookmark -> actions.onBookmarkEpub(getBookmark()) },
-                            onClickSync = actions.onClickSync?.let { update -> { getBookmark -> update(getBookmark()) } },
-                            onClickRefresh = { getBookmark -> actions.onRefreshBookmark(getBookmark()) },
-                            // While picking, a tap anywhere on a card picks it. Filtering here
-                            // would take the ones already picked off the screen.
-                            onClickCategory = { tag ->
-                                if (selectedIds.isNotEmpty()) actions.onToggleSelection(bookmark) else actions.onClickTag(tag)
-                            },
-                            onToggleSelection = { actions.onToggleSelection(bookmark) },
-                        ),
+                        isSelectionMode = isSelectionMode,
+                        actions = cardActions,
                     )
                 }
             }
@@ -204,7 +173,7 @@ fun FeedContent(
                         item(span = StaggeredGridItemSpan.FullLine) {
                             ErrorMessage(
                                 modifier = Modifier.fillMaxWidth(),
-                                message = if (BuildConfig.STANDALONE) "Could not load bookmarks." else error.error.localizedMessage ?: "Could not load bookmarks.",
+                                message = "Could not load bookmarks.",
                                 onClickRetry = { retry() })
                         }
                     }
@@ -217,14 +186,14 @@ fun FeedContent(
                         val error = loadState.append as LoadState.Error
                         item(span = StaggeredGridItemSpan.FullLine) {
                             ErrorMessage(
-                                message = if (BuildConfig.STANDALONE) "Could not load more bookmarks." else error.error.localizedMessage ?: "Could not load more bookmarks.",
+                                message = "Could not load more bookmarks.",
                                 onClickRetry = { retry() })
                         }
                     }
                 }
             }
             // Room for the floating toolbar, so the last card can scroll clear of it.
-            item(span = StaggeredGridItemSpan.FullLine) { Spacer(modifier = Modifier.height(if (BuildConfig.STANDALONE) 84.dp else 104.dp)) }
+            item(span = StaggeredGridItemSpan.FullLine) { Spacer(modifier = Modifier.height(84.dp)) }
         }
 
         // Whether the last movement was towards the top of the list. Kept in state rather than

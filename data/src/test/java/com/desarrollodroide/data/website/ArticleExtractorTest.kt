@@ -1,5 +1,7 @@
 package com.desarrollodroide.data.website
 
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.runBlocking
 import org.jsoup.Jsoup
 import org.junit.jupiter.api.Test
@@ -16,10 +18,10 @@ class ArticleExtractorTest {
         val page = Jsoup.parse(
             """
             <meta property="og:image" content="https://example.com/cover.jpg">
-            <div class="featured-img-container"><img src="/cover.jpg" class="wp-post-image">
+            <div class="featured-img-container"><img src="/cover.jpg" class="wp-post-image" width="9999999" height="800">
             <div class="caption">Archive cover</div></div>
             <article><div class="entry-content"><p>$paragraph</p>
-            <figure><img data-src="/figure.png" src="/placeholder.png" alt="Railway map"><figcaption>Map</figcaption></figure>
+            <figure><img data-src="/figure.png" src="/placeholder.png" width="1200" height="800" alt="Railway map"><figcaption>Map</figcaption></figure>
             <figure><img src="/motion.gif"><figcaption>Animation caption</figcaption></figure>
             <div class="more-to-explore"><img src="/promo.png"><p>Promotion</p></div>
             <img class="avatar" src="/profile.png"><img width="1" height="1" src="/pixel.png">
@@ -42,16 +44,48 @@ class ArticleExtractorTest {
                 else -> png
             }
         }
-        assertEquals(listOf("/cover.jpg", "/figure.png", "/missing.png", "/animated.png"), requested)
+        assertEquals(listOf("/animated.png", "/cover.jpg", "/figure.png", "/missing.png"), requested.sorted())
         val restored = ArticleExtractor.sanitizeRestoredHtml(html)
         for (forNativeText in listOf(false, true)) {
             val saved = Jsoup.parseBodyFragment(prepareArticleForReading(restored, forNativeText))
             assertEquals(listOf("data:image/png;base64,$PNG", "data:image/png;base64,$PNG"), saved.select("img").eachAttr("src"))
-            assertEquals("Railway map", saved.select("img").last()?.attr("alt"))
+            val images = saved.select("img")
+            assertEquals("Railway map", images.last()?.attr("alt"))
+            assertEquals("1200", images.last()?.attr("width"))
+            assertEquals("800", images.last()?.attr("height"))
+            assertFalse(images.first()!!.hasAttr("width"))
+            assertFalse(images.first()!!.hasAttr("height"))
             assertTrue(saved.text().contains("Archive cover"))
             assertTrue(saved.text().contains(paragraph.trim()))
             assertFalse(saved.text().contains("Promotion"))
         }
+    }
+
+    @Test
+    fun `slow first image does not prevent later images being saved in article order`() = runTest {
+        val page = Jsoup.parse(
+            "<article><p>${"Some article text. ".repeat(12)}</p>" +
+                (1..5).joinToString("") { """<img src="/image$it.png" alt="image $it">""" } +
+                "</article>",
+            "https://example.com/story/",
+        )
+        var active = 0
+        var peak = 0
+        val png = Base64.getDecoder().decode(PNG)
+        val html = ArticleExtractor.extractOffline(page) { url ->
+            active++
+            peak = maxOf(peak, active)
+            try {
+                delay(if (url.encodedPath == "/image1.png") 20_000 else 100)
+                png
+            } finally {
+                active--
+            }
+        }
+        assertEquals(3, peak)
+        assertEquals(0, active)
+        assertEquals(listOf("image 2", "image 3", "image 4", "image 5"),
+            Jsoup.parseBodyFragment(html).select("img").eachAttr("alt"))
     }
 
     @Test
@@ -132,6 +166,75 @@ class ArticleExtractorTest {
         val page = Jsoup.parse("<main><h1>Archive menu</h1><p>Select a topic.</p></main>", "https://example.com")
         assertFailsWith<WebsiteUnavailable> { ArticleExtractor.extract(page) }
         Unit
+    }
+
+    @Test
+    fun `a teaser and link directory do not beat the full article`() {
+        val page = Jsoup.parse(
+            "<main><div class='entry-content'>${"Read our preview. ".repeat(10)}</div>" +
+                "<ul>${(1..40).joinToString("") { "<li><a href='https://example.com/$it'>Browse directory entry $it</a></li>" }}</ul>" +
+                "<article>Opening prose ${"and <strong>important detail</strong> ".repeat(18)}" +
+                "<figure><figcaption>Photo caption</figcaption></figure>" +
+                "<div class='comments'>${"Unrelated comment. ".repeat(100)}</div></article></main>",
+        )
+        val saved = Jsoup.parseBodyFragment(ArticleExtractor.extract(page))
+        assertTrue("important detail" in saved.text())
+        assertFalse("Read our preview" in saved.text())
+        assertFalse("Browse directory" in saved.text())
+        assertFalse("Unrelated comment" in saved.text())
+    }
+
+    @Test
+    fun `preserves bare prose, math, attribution and article direction`() {
+        val page = Jsoup.parse(
+            "<footer>Site credits</footer><article lang='ar' dir='rtl'>${"Bare article prose. ".repeat(10)}" +
+                "<p><span class='katex'><span class='katex-mathml'>Alternate formula</span>" +
+                "<span class='katex-html' aria-hidden='true'>x<sup>2</sup></span></span></p>" +
+                "<p>\u200b\u200c\ufeff</p><ol start='4'><li>Fourth</li></ol>" +
+                "<blockquote>A quotation<footer>Its author</footer></blockquote>" +
+                "<footer>Article sources</footer></article>",
+        )
+        val saved = Jsoup.parseBodyFragment(ArticleExtractor.extract(page))
+        assertEquals("rtl", saved.selectFirst("article")?.attr("dir"))
+        assertEquals("ar", saved.selectFirst("article")?.attr("lang"))
+        assertEquals("4", saved.selectFirst("ol")?.attr("start"))
+        assertEquals("2", saved.selectFirst("sup")?.text())
+        assertTrue("Its author" in saved.text())
+        assertTrue("Article sources" in saved.text())
+        assertFalse("Site credits" in saved.text())
+        assertFalse("Alternate formula" in saved.text())
+        assertEquals(1, saved.select("p").size)
+    }
+
+    @Test
+    fun `reads responsive images and recognizes lazy covers`() = runBlocking {
+        val page = Jsoup.parse(
+            "<meta name='og:image:secure_url' content='https://example.com/cover.png'>" +
+                "<img class='wp-post-image' data-src='/cover.png'>" +
+                "<article><p>${"Article body. ".repeat(16)}</p>" +
+                "<picture><source srcset='/massive.png 2400w, /figure.png 1024w'>" +
+                "<img src='/placeholder.png' width='1' height='1'></picture>" +
+                "<img srcset='/mobile.webp 1x, /retina.webp 2x'></article>",
+            "https://example.com/story",
+        )
+        val requested = mutableListOf<String>()
+        val png = Base64.getDecoder().decode(PNG)
+        val article = ArticleExtractor.extractOffline(page) {
+            requested += it.encodedPath
+            png
+        }
+        assertEquals(setOf("/cover.png", "/figure.png", "/retina.webp"), requested.toSet())
+        assertEquals(3, Jsoup.parseBodyFragment(article).select("img").size)
+    }
+
+    @Test
+    fun `static WebP checks the full chunk type and animation flag`() {
+        fun webp(chunk: String, flags: Int) =
+            ("RIFF" + "xxxx" + "WEBP" + chunk + "xxxx").encodeToByteArray() + flags.toByte()
+        assertEquals("image/webp", staticArticleImageMime(webp("VP8X", 0)))
+        assertEquals("image/webp", staticArticleImageMime(webp("VP8L", 0)))
+        assertEquals(null, staticArticleImageMime(webp("VP8X", 2)))
+        assertEquals(null, staticArticleImageMime(webp("BADX", 0)))
     }
 
     private companion object {

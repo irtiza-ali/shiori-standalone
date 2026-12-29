@@ -13,6 +13,9 @@ interface BookmarkHtmlDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertOrUpdate(bookmarkHtml: BookmarkHtmlEntity)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertOrUpdateAll(articles: List<BookmarkHtmlEntity>)
+
     @Query("SELECT * FROM bookmark_html WHERE id = :bookmarkId")
     suspend fun getBookmarkHtml(bookmarkId: Int): BookmarkHtmlEntity?
 
@@ -24,6 +27,9 @@ interface BookmarkHtmlDao {
 
     @Query("DELETE FROM bookmark_html WHERE id = :bookmarkId")
     suspend fun deleteBookmarkHtml(bookmarkId: Int)
+
+    @Query("DELETE FROM bookmark_html WHERE id IN (:ids)")
+    suspend fun deleteBookmarkHtmlByIds(ids: List<Int>)
 
     /**
      * Cached article text is per account. Bookmark ids restart per server, so leaving these behind

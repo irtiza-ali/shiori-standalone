@@ -1,5 +1,12 @@
 package com.desarrollodroide.pagekeeper.extensions
 
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+
+private val localizedDates = ConcurrentHashMap<Locale, DateTimeFormatter>()
+
 /**
  * Determines if a string contains more than half Arabic characters.
  *
@@ -31,5 +38,7 @@ fun String.asLocalBookmarkDate(
     java.time.LocalDateTime.parse(this, com.desarrollodroide.model.SERVER_TIMESTAMP)
         .atOffset(java.time.ZoneOffset.UTC)
         .atZoneSameInstant(zone)
-        .format(java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM).withLocale(locale))
+        .format(localizedDates.computeIfAbsent(locale) {
+            DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(it)
+        })
 }.getOrDefault(this)

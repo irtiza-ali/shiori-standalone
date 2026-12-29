@@ -12,11 +12,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import com.desarrollodroide.pagekeeper.extensions.openUrlInBrowser
 import com.desarrollodroide.pagekeeper.helpers.ThemeManager
-import com.desarrollodroide.pagekeeper.navigation.Navigation
 import org.koin.android.ext.android.inject
-import com.desarrollodroide.pagekeeper.extensions.shareEpubFile
-import com.desarrollodroide.pagekeeper.extensions.shareText
-import com.desarrollodroide.pagekeeper.ui.bookmarkeditor.BookmarkEditorActivity
+import org.koin.androidx.compose.koinViewModel
+import com.desarrollodroide.pagekeeper.navigation.HomeNavGraph
 
 class MainActivity : ComponentActivity() {
 
@@ -37,24 +35,10 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier
                         .fillMaxSize()
                 ){
-                    Navigation(
-                        onFinish = {
-                            finish()
-                        },
-                        openUrlInBrowser = {
-                            openUrlInBrowser(it)
-                        },
-                        shareEpubFile = {
-                            shareEpubFile(it)
-                        },
-                        shareText = {
-                            shareText(it)
-                        },
-                        onAddManuallyClick = {
-                            if (!BuildConfig.STANDALONE) {
-                                startActivity(BookmarkEditorActivity.createManualIntent(this))
-                            }
-                        }
+                    HomeNavGraph(
+                        feedViewModel = koinViewModel(),
+                        onFinish = ::finish,
+                        openUrlInBrowser = { openUrlInBrowser(it) },
                     )
                 }
             }
@@ -62,5 +46,4 @@ class MainActivity : ComponentActivity() {
     }
 
 }
-
 

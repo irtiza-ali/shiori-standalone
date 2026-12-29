@@ -1,12 +1,10 @@
 package com.desarrollodroide.pagekeeper.ui.readablecontent
 
+import com.desarrollodroide.pagekeeper.extensions.openUrlInBrowser
 import com.desarrollodroide.pagekeeper.ui.components.CompactScreenHeader
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.foundation.layout.size
 import android.content.Context
-import android.content.Intent
-import android.content.ActivityNotFoundException
-import android.widget.Toast
 import android.os.Build
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -78,9 +76,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import com.desarrollodroide.pagekeeper.BuildConfig
 import com.desarrollodroide.pagekeeper.extensions.shareText
-import com.desarrollodroide.pagekeeper.ui.components.InfiniteProgressDialog
 
 @RequiresApi(Build.VERSION_CODES.N)
 @OptIn(ExperimentalMaterial3Api::class)
@@ -94,47 +90,27 @@ fun ReadableContentScreen(
     bookmarkDate: String,
     bookmarkTitle: String,
     isRtl: Boolean,
-    /** Whether the server keeps an archived copy, which [onOpenArchive] shows (issue #66). */
-    hasArchive: Boolean,
-    onOpenArchive: () -> Unit,
-    /**
-     * True when this is the detail pane of the two pane feed rather than a whole screen.
-     *
-     * The pane sits inside the feed's scaffold, which has already consumed the status bar inset.
-     * This screen's own scaffold does not know that and applies it a second time, which is where
-     * the band of empty space above the app bar came from. In a pane there is no app bar either:
-     * the header carries the close button instead.
-     */
-    embeddedInPane: Boolean = false,
-) {
+ ) {
     BackHandler { onBack() }
 
     LaunchedEffect(bookmarkId, bookmarkUrl) {
-        readableContentViewModel.load(bookmarkId = bookmarkId, bookmarkUrl = bookmarkUrl)
+        readableContentViewModel.load(bookmarkId)
     }
 
     val context = LocalContext.current
-    val readableContentState by readableContentViewModel.readableContentState.collectAsState()
     val offlineArticle = readableContentViewModel.offlineArticle.collectAsState().value
     val savedHtml = offlineArticle?.html
-    if (BuildConfig.STANDALONE && savedHtml != null) {
-        StandaloneArticle(savedHtml, bookmarkId, isRtl, embeddedInPane)
+    if (savedHtml != null) {
+        StandaloneArticle(savedHtml, bookmarkId, isRtl)
         return
     }
 
-    val listState = rememberLazyListState()
-    val progress by remember {
-        derivedStateOf { readingProgress(listState) }
-    }
-    // Not persisted: a size for this reading, not a preference to manage in Settings.
-    var textSizeStep by rememberSaveable { mutableIntStateOf(DefaultTextSizeStep) }
     val header: @Composable () -> Unit = {
         TopSection(
             title = bookmarkTitle,
             date = bookmarkDate,
             url = bookmarkUrl,
             onClick = { openUrlInBrowser(bookmarkUrl) },
-            onClose = if (embeddedInPane) onBack else null,
         )
     }
     val offlineControls: @Composable () -> Unit = {
@@ -148,21 +124,12 @@ fun ReadableContentScreen(
 
     Scaffold(
         topBar = {
-            if (embeddedInPane) {
-                ReadingProgress(progress = progress)
-            } else if (BuildConfig.STANDALONE) {
-                CompactScreenHeader(title = "Offline article", onBack = onBack) {
-                    IconButton(onClick = { context.shareText(bookmarkUrl) }) {
-                        Icon(Icons.Outlined.Share, contentDescription = "Share")
-                    }
+            CompactScreenHeader(title = "Offline article", onBack = onBack) {
+                IconButton(onClick = { context.shareText(bookmarkUrl) }) {
+                    Icon(Icons.Outlined.Share, contentDescription = "Share")
                 }
-            } else {
-                ReaderTopBar(onBack = onBack, progress = progress, insetStatusBar = true)
             }
         },
-        // The feed's scaffold has already inset this pane below the status bar. Left at the
-        // default, this scaffold insets it again and the header floats in a band of nothing.
-        contentWindowInsets = if (embeddedInPane) WindowInsets(0) else ScaffoldDefaults.contentWindowInsets,
         containerColor = MaterialTheme.colorScheme.surface,
     ) { paddingValues ->
         Box(
@@ -170,45 +137,17 @@ fun ReadableContentScreen(
                 .padding(paddingValues)
                 .fillMaxSize()
         ) {
-            if (readableContentState.isLoading) {
-                InfiniteProgressDialog(onDismissRequest = {})
-            } else {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxWidth(),
-                    // Room for the floating toolbar, so the last lines can scroll clear of it.
-                    contentPadding = PaddingValues(top = 8.dp, bottom = if (BuildConfig.STANDALONE) 16.dp else 104.dp),
-                ) {
-                    item { header() }
-                    if (BuildConfig.STANDALONE) item {
-                        if (offlineArticle != null) {
-                            offlineControls()
-                        } else {
-                            CircularProgressIndicator(Modifier.padding(16.dp).size(24.dp))
-                        }
-                    } else item {
-                        readableContentState.error?.let { error ->
-                            ErrorView(errorMessage = error)
-                        } ?: readableContentState.data?.let { readableMessage ->
-                            ArticleWebView(
-                                html = readableMessage.html,
-                                isRtl = isRtl,
-                                textZoom = TextZoomSteps[textSizeStep],
-                            )
-                        }
-                    }
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(top = 8.dp, bottom = 16.dp),
+            ) {
+                item { header() }
+                item {
+                    if (offlineArticle != null) offlineControls()
+                    else CircularProgressIndicator(Modifier.padding(16.dp).size(24.dp))
                 }
             }
-            if (!BuildConfig.STANDALONE) ReaderToolbar(
-                onTextSize = { textSizeStep = (textSizeStep + 1) % TextZoomSteps.size },
-                textSizeDescription = "Text size, ${TextZoomSteps[textSizeStep]} percent",
-                onShare = { context.shareText(bookmarkUrl) },
-                onOpenOriginal = { openUrlInBrowser(bookmarkUrl) },
-                onOpenArchive = if (hasArchive) onOpenArchive else null,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 16.dp),
-            )
+
         }
     }
 }
@@ -218,16 +157,17 @@ private fun StandaloneArticle(
     html: String,
     bookmarkId: Int,
     isRtl: Boolean,
-    embeddedInPane: Boolean,
 ) {
     val preferences = koinInject<SettingsPreferenceDataSource>()
-    val fontSize by preferences.readerFontSizeFlow.collectAsStateWithLifecycle(ReaderFontSize.STANDARD)
-    var progress by remember(bookmarkId, html) { mutableFloatStateOf(0f) }
+    val fontSize by preferences.readerFontSizeFlow.collectAsStateWithLifecycle<ReaderFontSize?>(initialValue = null)
+    val loadedFontSize = fontSize ?: return
+    val contentKey = remember(bookmarkId, html) { Any() }
+    var progress by rememberSaveable(bookmarkId, contentKey) { mutableFloatStateOf(0f) }
     Scaffold(
         topBar = {
             Box(
                 Modifier.windowInsetsPadding(
-                    if (embeddedInPane) WindowInsets(0) else WindowInsets.statusBars
+                    WindowInsets.statusBars
                 )
             ) {
                 LinearProgressIndicator(
@@ -239,24 +179,30 @@ private fun StandaloneArticle(
                 )
             }
         },
-        contentWindowInsets = if (embeddedInPane) WindowInsets(0) else ScaffoldDefaults.contentWindowInsets,
         containerColor = MaterialTheme.colorScheme.surface,
     ) { paddingValues ->
         val viewport = Modifier.padding(paddingValues).fillMaxSize()
         if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q) {
-            key(bookmarkId, html) {
-                NativeArticleText(html, isRtl, fontSize.percent, viewport, onProgress = { progress = it })
+            val position = rememberSaveable(bookmarkId, contentKey) { floatArrayOf(0f) }
+            key(contentKey) {
+                NativeArticleText(
+                    html, isRtl, loadedFontSize.percent, viewport,
+                    onProgress = { progress = it }, savedPosition = position,
+                )
             }
         } else {
-            key(bookmarkId, html) {
-                val readerHtml by produceState<String?>(null, html) {
+            val initialPosition = remember(contentKey) { progress }
+            key(contentKey) {
+                val readerHtml by produceState<String?>(null, contentKey) {
                     value = withContext(Dispatchers.Default) { prepareArticleForReading(html, forNativeText = false) }
                 }
                 readerHtml?.let {
                     ArticleWebView(
                         html = it,
+                        contentKey = contentKey,
+                        initialPosition = initialPosition,
                         isRtl = isRtl,
-                        textZoom = fontSize.percent,
+                        textZoom = loadedFontSize.percent,
                         modifier = viewport,
                         onProgress = { progress = it },
                     )
@@ -266,98 +212,6 @@ private fun StandaloneArticle(
     }
 }
 
-/** Back, in a tonal circle, and how far through the article the reader is. */
-@Composable
-private fun ReaderTopBar(onBack: () -> Unit, progress: Float, insetStatusBar: Boolean) {
-    Surface(color = MaterialTheme.colorScheme.surface) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .windowInsetsPadding(if (insetStatusBar) WindowInsets.statusBars else WindowInsets(0)),
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(64.dp)
-                    .padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                FilledTonalIconButton(
-                    onClick = onBack,
-                    colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                    ),
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                }
-            }
-            ReadingProgress(progress = progress)
-        }
-    }
-}
-
-/** The Expressive wavy indicator, filling as the article scrolls. */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun ReadingProgress(progress: Float) {
-    LinearWavyProgressIndicator(
-        progress = { progress },
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp)
-            .semantics { contentDescription = "Reading progress" },
-        color = MaterialTheme.colorScheme.primary,
-        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-    )
-}
-
-/** Text size, share and the original page, floating at the bottom within reach of a thumb. */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun ReaderToolbar(
-    onTextSize: () -> Unit,
-    textSizeDescription: String,
-    onShare: () -> Unit,
-    onOpenOriginal: () -> Unit,
-    onOpenArchive: (() -> Unit)?,
-    modifier: Modifier = Modifier,
-) {
-    HorizontalFloatingToolbar(
-        expanded = true,
-        modifier = modifier,
-        colors = FloatingToolbarDefaults.vibrantFloatingToolbarColors(),
-    ) {
-        IconButton(
-            onClick = onTextSize,
-            modifier = Modifier.semantics { contentDescription = textSizeDescription },
-        ) {
-            Icon(Icons.Filled.FormatSize, contentDescription = null)
-        }
-        IconButton(onClick = onShare) {
-            Icon(Icons.Outlined.Share, contentDescription = "Share")
-        }
-        IconButton(onClick = onOpenOriginal) {
-            Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = "Open original")
-        }
-        // Beside the original, as the web UI has it: the page as it was when it was saved.
-        onOpenArchive?.let {
-            IconButton(onClick = it) {
-                Icon(Icons.Outlined.Archive, contentDescription = "Open archived copy")
-            }
-        }
-    }
-}
-
-/**
- * The article, rendered from the server's HTML.
- *
- * The stylesheet is part of the document rather than injected afterwards with evaluateJavascript,
- * which is what allows JavaScript to stay off. It takes its colours from the theme, so the text
- * follows light, dark and dynamic colour like the rest of the app instead of a fixed white or
- * #121212 page. The text size goes through the WebView's own zoom, so changing it keeps the
- * reader's place instead of reloading the page.
- */
 @Composable
 private fun ArticleWebView(
     html: String,
@@ -365,20 +219,12 @@ private fun ArticleWebView(
     textZoom: Int,
     modifier: Modifier = Modifier,
     onProgress: ((Float) -> Unit)? = null,
+    contentKey: Any = remember(html) { Any() },
+    initialPosition: Float = 0f,
 ) {
-    val colors = MaterialTheme.colorScheme
+    val colors = ReaderColors(MaterialTheme.colorScheme)
     val reportProgress by rememberUpdatedState(onProgress)
-    val document = remember(html, colors, isRtl) {
-        buildString {
-            append("<!DOCTYPE html><html><head>")
-            append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">")
-            append("<style>")
-            append(readerCss(colors, isRtl))
-            append("</style></head><body>")
-            append(html)
-            append("</body></html>")
-        }
-    }
+    val documentKey = ReaderDocumentKey(contentKey, colors, isRtl)
     AndroidView(
         modifier = modifier.fillMaxWidth().clipToBounds(),
         factory = { context ->
@@ -386,8 +232,7 @@ private fun ArticleWebView(
                 onProgressChanged = { reportProgress?.invoke(it) }
                 webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView, url: String?) {
-                        articleLoaded = true
-                        invalidate()
+                        finishArticleLoad()
                     }
 
                     override fun shouldOverrideUrlLoading(
@@ -395,13 +240,8 @@ private fun ArticleWebView(
                         request: WebResourceRequest?
                     ): Boolean {
                         request?.url?.let { url ->
-                            if (BuildConfig.STANDALONE && url.scheme !in listOf("https", "http")) return true
-                            // From develop (ca02e1b): a link with no app to open it used to crash.
-                            try {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, url))
-                            } catch (e: ActivityNotFoundException) {
-                                Toast.makeText(context, "No app found to open this link", Toast.LENGTH_SHORT).show()
-                            }
+                            if (url.scheme !in listOf("https", "http")) return true
+                            context.openUrlInBrowser(url.toString())
                             return true
                         }
                         return false
@@ -413,11 +253,12 @@ private fun ArticleWebView(
                 settings.javaScriptEnabled = false
                 settings.allowFileAccess = false
                 settings.allowContentAccess = false
-                settings.blockNetworkLoads = BuildConfig.STANDALONE
+                settings.blockNetworkLoads = true
             }
         },
         onRelease = { webView ->
             webView.onProgressChanged = null
+            webView.documentKey = null
             webView.webViewClient = WebViewClient()
             webView.stopLoading()
             webView.destroy()
@@ -425,40 +266,71 @@ private fun ArticleWebView(
         update = { webView ->
             webView.setBackgroundColor(colors.surface.toArgb())
             webView.settings.textZoom = textZoom
-            // Only when the document itself changed: reloading on every recomposition would throw
-            // the reader back to the top.
-            if (webView.tag != document) {
-                webView.tag = document
-                webView.articleLoaded = false
-                webView.loadDataWithBaseURL(null, document, "text/html", "UTF-8", null)
-            }
+            if (webView.documentKey != documentKey) webView.loadArticle(documentKey, html, initialPosition)
         },
     )
 }
 
-/**
- * How far through the article the list is, from 0 to 1.
- *
- * The article is one list item, measured by how much of it has scrolled past the top of
- * the viewport against how much of it can.
- */
-private fun readingProgress(state: LazyListState): Float {
-    val info = state.layoutInfo
-    val article = info.visibleItemsInfo.firstOrNull { it.index == 1 }
-        ?: return if (state.firstVisibleItemIndex > 1) 1f else 0f
-    val viewport = info.viewportEndOffset - info.viewportStartOffset
-    val scrollable = (article.size - viewport).coerceAtLeast(1)
-    val scrolled = (-article.offset).coerceIn(0, scrollable)
-    return scrolled.toFloat() / scrollable
-}
-
 private class ReaderWebView(context: Context) : WebView(context) {
     var onProgressChanged: ((Float) -> Unit)? = null
-    var articleLoaded = false
+    var documentKey: ReaderDocumentKey? = null
+    private var articleLoaded = false
+    private var restorePosition: Float? = null
+    private var loadGeneration = 0L
 
-    override fun onDraw(canvas: android.graphics.Canvas) {
-        super.onDraw(canvas)
-        if (BuildConfig.STANDALONE && articleLoaded && contentHeight > 0 && height > 0) {
+    fun loadArticle(key: ReaderDocumentKey, html: String, initialPosition: Float) {
+        restorePosition = when {
+            documentKey == null -> initialPosition.takeIf { it > 0f }
+            documentKey?.content !== key.content -> null
+            !articleLoaded -> restorePosition
+            else -> {
+                val range = computeVerticalScrollRange() - computeVerticalScrollExtent()
+                if (range > 0) (scrollY.toFloat() / range).coerceIn(0f, 1f) else null
+            }
+        }
+        documentKey = key
+        articleLoaded = false
+        loadGeneration++
+        val document = buildString(html.length + 2400) {
+            append("<!DOCTYPE html><html><head>")
+            append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">")
+            append("<style>")
+            append(readerCss(key.colors, key.isRtl))
+            append("</style></head><body>")
+            append(html)
+            append("</body></html>")
+        }
+        loadDataWithBaseURL(null, document, "text/html", "UTF-8", null)
+    }
+
+    fun finishArticleLoad() {
+        val generation = loadGeneration
+        postVisualStateCallback(generation, object : VisualStateCallback() {
+            override fun onComplete(requestId: Long) {
+                if (requestId != loadGeneration || documentKey == null || articleLoaded) return
+                restorePosition?.let { position ->
+                    val range = (computeVerticalScrollRange() - computeVerticalScrollExtent()).coerceAtLeast(0)
+                    scrollTo(0, (range * position).toInt())
+                }
+                restorePosition = null
+                articleLoaded = true
+                reportProgress()
+            }
+        })
+    }
+
+    override fun onScrollChanged(x: Int, y: Int, oldX: Int, oldY: Int) {
+        super.onScrollChanged(x, y, oldX, oldY)
+        reportProgress()
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        reportProgress()
+    }
+
+    fun reportProgress() {
+        if (articleLoaded && contentHeight > 0 && height > 0) {
             onProgressChanged?.invoke(articleProgress(
                 offset = computeVerticalScrollOffset(),
                 scrollRange = computeVerticalScrollRange() - computeVerticalScrollExtent(),
@@ -468,41 +340,52 @@ private class ReaderWebView(context: Context) : WebView(context) {
     }
 }
 
-/** The article's typography: a serif to read, the app's heavy sans for headings, theme colours. */
-private fun readerCss(colors: ColorScheme, isRtl: Boolean): String = """
+private data class ReaderDocumentKey(val content: Any, val colors: ReaderColors, val isRtl: Boolean)
+
+private data class ReaderColors(
+    val surface: Color,
+    val onSurface: Color,
+    val primary: Color,
+    val onSurfaceVariant: Color,
+    val tertiaryContainer: Color,
+    val onTertiaryContainer: Color,
+    val surfaceContainerHigh: Color,
+    val outlineVariant: Color,
+) {
+    constructor(colors: ColorScheme) : this(
+        colors.surface, colors.onSurface, colors.primary, colors.onSurfaceVariant,
+        colors.tertiaryContainer, colors.onTertiaryContainer, colors.surfaceContainerHigh, colors.outlineVariant,
+    )
+}
+
+private fun readerCss(colors: ReaderColors, isRtl: Boolean): String = """
     html, body { margin: 0; padding: 0; }
     body {
         background: ${colors.surface.hex()};
         color: ${colors.onSurface.hex()};
         font-family: Georgia, 'Noto Serif', serif;
         font-size: 18px;
-        line-height: 1.65;
-        padding: 0 24px;
+            box-sizing: border-box;
+            max-width: 46rem;
+            margin-inline: auto;
+            padding: 12px 20px;
+            line-height: 1.5;
         direction: ${if (isRtl) "rtl" else "ltr"};
         text-align: ${if (isRtl) "right" else "left"};
         overflow-wrap: break-word;
     }
-    h1, h2, h3, h4, h5 {
-        font-family: sans-serif;
-        font-weight: 900;
-        line-height: 1.2;
-        letter-spacing: -0.01em;
-    }
     a { color: ${colors.primary.hex()}; text-decoration-thickness: 2px; }
-    img, video { max-width: 100%; height: auto; border-radius: 16px; }
+    img, video { max-width: 100%; height: auto; }
     figure { margin: 24px 0; }
     figcaption { font-family: sans-serif; font-size: 14px; color: ${colors.onSurfaceVariant.hex()}; }
-    ${if (BuildConfig.STANDALONE) """
         main, article, section { display: block; }
         img { display: block; margin: 0.8em auto; }
-        body { box-sizing: border-box; max-width: 46rem; margin-inline: auto; padding: 12px 20px; line-height: 1.5; }
         p { margin: 0 0 0.9em; }
-        h1, h2, h3, h4, h5, h6 { font-family: inherit; font-weight: 700; line-height: 1.25; margin: 1em 0 0.35em; }
+        h1, h2, h3, h4, h5, h6 { font-weight: 700; line-height: 1.25; margin: 1em 0 0.35em; }
+        h1, h2, h3, h4, h5 { letter-spacing: -0.01em; }
         h1 { font-size: 1.5em; }
         h2 { font-size: 1.35em; }
         h3, h4, h5, h6 { font-size: 1.15em; }
-        blockquote { margin: 0.75em 0; }
-    """.trimIndent() else ""}
     blockquote {
         margin: 24px 0;
         padding: 16px 20px;
@@ -524,7 +407,3 @@ private fun readerCss(colors: ColorScheme, isRtl: Boolean): String = """
 """.trimIndent()
 
 private fun Color.hex(): String = String.format("#%06X", 0xFFFFFF and toArgb())
-
-/** WebView text zoom steps, in percent. The text size button cycles through them. */
-private val TextZoomSteps = listOf(90, 100, 115, 130)
-private const val DefaultTextSizeStep = 1

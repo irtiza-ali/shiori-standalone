@@ -19,7 +19,7 @@ class ThemeManagerImpl(settingsRepository: SettingsRepository) : ThemeManager {
         CoroutineScope(Dispatchers.Main.immediate).launch {
             try {
                 val (mode, dynamicColors) = withContext(Dispatchers.IO) {
-                    settingsRepository.getThemeMode() to settingsRepository.getUseDynamicColors()
+                    settingsRepository.getAppearance()
                 }
                 themeMode.value = mode
                 useDynamicColors.value = dynamicColors

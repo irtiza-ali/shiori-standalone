@@ -1,46 +1,62 @@
 package com.desarrollodroide.pagekeeper.extensions
 
+import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
-import androidx.core.content.FileProvider
-import java.io.File
+import android.widget.Toast
+import com.desarrollodroide.pagekeeper.R
+
+internal fun Context.findActivity(): Activity? {
+    var context = this
+    while (context is ContextWrapper) {
+        if (context is Activity) return context
+        val base = context.baseContext
+        if (base === context) break
+        context = base
+    }
+    return null
+}
+
+private fun Context.launchExternal(intent: Intent, unavailableMessage: Int) {
+    if (findActivity() == null) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    try {
+        startActivity(intent)
+    } catch (_: ActivityNotFoundException) {
+        showUnavailable(unavailableMessage)
+    } catch (_: SecurityException) {
+        showUnavailable(unavailableMessage)
+    }
+}
+
+private fun Context.showUnavailable(message: Int) {
+    Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+}
 
 fun Context.shareText(text: String) {
-    val shareIntent = Intent().apply {
-        action = Intent.ACTION_SEND
+    val intent = Intent(Intent.ACTION_SEND).apply {
         putExtra(Intent.EXTRA_TEXT, text)
         type = "text/plain"
     }
-    startActivity(Intent.createChooser(shareIntent, null))
+    launchExternal(Intent.createChooser(intent, null), R.string.external_share_unavailable)
 }
 
 fun Context.openUrlInBrowser(url: String) {
-    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-    val chooser = Intent.createChooser(intent, "Open with")
-    startActivity(chooser)
-}
-
-
-fun Context.shareEpubFile(file: File) {
-    val uri = FileProvider.getUriForFile(this, "${applicationContext.packageName}.provider", file)
-
-    val intent = Intent().apply {
-        action = Intent.ACTION_SEND
-        putExtra(Intent.EXTRA_STREAM, uri)
-        type = "application/epub+zip"
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    val uri = Uri.parse(url.trim()).normalizeScheme()
+    if (!uri.isHierarchical || uri.scheme !in setOf("https", "http", "ftp") || uri.host.isNullOrBlank()) {
+        showUnavailable(R.string.external_link_invalid)
+        return
     }
-    startActivity(Intent.createChooser(intent, "Share EPUB"))
-}
-
-fun Context.sendFeedbackEmail() {
-    val emailIntent = Intent(Intent.ACTION_SENDTO).apply {
-        data = Uri.parse("mailto:")
-        putExtra(Intent.EXTRA_EMAIL, arrayOf("desarrollodroide@gmail.com"))
+    val view = Intent(Intent.ACTION_VIEW, uri)
+    // Keep the chooser when a handler is visible. Android can hide eligible apps
+    // from resolution, so a missing result still gets a direct launch attempt.
+    val launch = if (view.resolveActivity(packageManager) != null) {
+        Intent.createChooser(view, getString(R.string.external_open_with))
+    } else {
+        view
     }
-    val chooserIntent = Intent.createChooser(emailIntent, "Choose an email app:")
-    startActivity(chooserIntent)
+    launchExternal(launch, R.string.external_link_unavailable)
 }
-
 

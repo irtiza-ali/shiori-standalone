@@ -20,11 +20,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 fun SwitchOption(
     title: String,
     icon: ImageVector,
-    checked: Boolean,
+    checked: Boolean?,
     modifier: Modifier = Modifier,
     subtitle: String = "",
     onCheckedChange: (Boolean) -> Unit,
 ) {
+    if (checked == null) {
+        SettingsRow(icon = icon, title = title, subtitle = subtitle, modifier = modifier)
+        return
+    }
     val accent = LocalSettingsAccent.current ?: SettingsAccents.visual
     SettingsRow(
         icon = icon,
@@ -58,24 +62,5 @@ fun SwitchOption(
                 ),
             )
         },
-    )
-}
-
-@Composable
-fun SwitchOption(
-    item: Item,
-    switchState: MutableStateFlow<Boolean>,
-    modifier: Modifier = Modifier,
-) {
-    // collectAsStateWithLifecycle stops collecting while the screen is in the background;
-    // collectAsState kept the subscription alive behind other screens.
-    val switchValue by switchState.collectAsStateWithLifecycle()
-    SwitchOption(
-        title = item.title,
-        icon = item.icon,
-        subtitle = item.subtitle,
-        checked = switchValue,
-        modifier = modifier,
-        onCheckedChange = { switchState.value = it },
     )
 }

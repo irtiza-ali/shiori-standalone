@@ -105,23 +105,34 @@ class OfflineArticles(private val database: BookmarksDatabase, private val work:
             }
         }
 
-    suspend fun remove(id: Int) = requests.withLock {
-        database.withTransaction {
-            bookmarks.clearArticle(id)
-            articles.deleteBookmarkHtml(id)
-        }
-        work.cancelUniqueWork(workName(id))
-        Unit
+    fun cancelRequest(key: String) {
+        work.cancelAllWorkByTag(key)
     }
 
-    suspend fun removeAll() = requests.withLock {
-        database.withTransaction {
-            bookmarks.clearArticles()
-            articles.deleteAll()
+    suspend fun remove(id: Int) {
+        requests.withLock {
+            withContext(NonCancellable) {
+                database.withTransaction {
+                    bookmarks.clearArticle(id)
+                    articles.deleteBookmarkHtml(id)
+                }
+                work.cancelUniqueWork(workName(id)).await()
+            }
         }
-        work.cancelAllWorkByTag(OFFLINE_ARTICLE_TAG)
-        Unit
     }
+
+    suspend fun removeAll() {
+        requests.withLock {
+            withContext(NonCancellable) {
+                database.withTransaction {
+                    bookmarks.clearArticles()
+                    articles.deleteAll()
+                }
+                work.cancelAllWorkByTag(OFFLINE_ARTICLE_TAG).await()
+            }
+        }
+    }
+
 }
 
 class OfflineArticleWorker(context: Context, params: WorkerParameters) :
@@ -153,6 +164,8 @@ class OfflineArticleWorker(context: Context, params: WorkerParameters) :
                 storeArticle(database, id, key, row.url, html)
                 Result.success()
             } catch (_: WebsiteUnavailable) {
+                Result.failure()
+            } catch (_: UnsupportedWebsiteAddress) {
                 Result.failure()
             } catch (_: IOException) {
                 if (runAttemptCount < ARTICLE_MAX_RETRIES) Result.retry() else Result.failure()

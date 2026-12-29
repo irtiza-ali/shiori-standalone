@@ -1,1 +1,1 @@
-Benötigt einen eigenen Shiori-Server. Aus jeder App speichern, offline lesen.
+Lesezeichen speichern, organisieren und offline lesen.

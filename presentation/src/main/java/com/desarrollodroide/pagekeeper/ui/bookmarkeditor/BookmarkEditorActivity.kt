@@ -12,11 +12,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.lifecycleScope
-import com.desarrollodroide.pagekeeper.BuildConfig
 import com.desarrollodroide.pagekeeper.ComposeSetup
 import com.desarrollodroide.pagekeeper.helpers.ThemeManager
 import com.desarrollodroide.model.Bookmark
-import com.desarrollodroide.pagekeeper.MainActivity
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
@@ -48,15 +46,6 @@ class BookmarkEditorActivity : ComponentActivity() {
         // content but the theme's bar colours are never applied.
         enableEdgeToEdge()
 
-        val mode = intent.getStringExtra(EXTRA_MODE)
-        if (!BuildConfig.STANDALONE && mode == BookmarkEditorType.ADD_MANUALLY.name) {
-            lifecycleScope.launch {
-                if (!bookmarkViewModel.canAddBookmarks()) return@launch refuseToAdd()
-                bookmarkViewModel.awaitDefaults()
-                setupBookmarkEditor(BookmarkEditorType.ADD_MANUALLY, "", "")
-            }
-            return
-        }
 
         var sharedUrl = ""
         var title = ""
@@ -73,36 +62,25 @@ class BookmarkEditorActivity : ComponentActivity() {
             } else {
                 Toast.makeText(this, "Invalid shared link", Toast.LENGTH_LONG).show()
                 finish()
+                return
             }
         }
 
         lifecycleScope.launch {
             if (sharedUrl.isNotEmpty()) {
-                if (BuildConfig.STANDALONE || bookmarkViewModel.userHasSession()) {
-                    if (!BuildConfig.STANDALONE && !bookmarkViewModel.canAddBookmarks()) return@launch refuseToAdd()
-                    bookmarkViewModel.awaitDefaults()
-                    if (bookmarkViewModel.autoAddBookmark) {
-                        // Closing the activity ends the view model's scope, and the save with it.
-                        if (bookmarkViewModel.autoAddBookmark(sharedUrl, title).await()) {
-                            Toast.makeText(this@BookmarkEditorActivity, "Bookmark saved", Toast.LENGTH_LONG).show()
-                            finish()
-                        } else {
-                            Toast.makeText(this@BookmarkEditorActivity, bookmarkViewModel.saveErrorMessage, Toast.LENGTH_LONG).show()
-                            setupBookmarkEditor(BookmarkEditorType.ADD, sharedUrl, title)
-                        }
+
+                bookmarkViewModel.awaitDefaults()
+                if (bookmarkViewModel.autoAddBookmark) {
+                    // Closing the activity ends the view model's scope, and the save with it.
+                    if (bookmarkViewModel.autoAddBookmark(sharedUrl, title).await()) {
+                        Toast.makeText(this@BookmarkEditorActivity, "Bookmark saved", Toast.LENGTH_LONG).show()
+                        finish()
                     } else {
+                        Toast.makeText(this@BookmarkEditorActivity, bookmarkViewModel.saveErrorMessage, Toast.LENGTH_LONG).show()
                         setupBookmarkEditor(BookmarkEditorType.ADD, sharedUrl, title)
                     }
                 } else {
-                    setContent {
-                        ComposeSetup(themeManager = themeManager) {
-                            NotSessionScreen(
-                                onClickLogin = {
-                                    startMainActivity()
-                                }
-                            )
-                        }
-                    }
+                    setupBookmarkEditor(BookmarkEditorType.ADD, sharedUrl, title)
                 }
             } else {
                 Toast.makeText(this@BookmarkEditorActivity, "No shared URL found", Toast.LENGTH_LONG).show()
@@ -120,9 +98,6 @@ class BookmarkEditorActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.surface,
                 ) {
-                    val makeArchivePublic = bookmarkViewModel.makeArchivePublic
-                    val createEbook = bookmarkViewModel.createEbook
-                    val createArchive = bookmarkViewModel.createArchive
                     BookmarkEditorScreen(
                         pageTitle = if (type == BookmarkEditorType.ADD_MANUALLY) "Add a link" else "Save to Shiori",
                         bookmarkEditorType = type,
@@ -130,9 +105,6 @@ class BookmarkEditorActivity : ComponentActivity() {
                             url = url,
                             title = title,
                             tags = emptyList(),
-                            public = if (makeArchivePublic) 1 else 0,
-                            createArchive = createArchive,
-                            createEbook = createEbook
                         ),
                         onBack = { finish() },
                     )
@@ -141,19 +113,4 @@ class BookmarkEditorActivity : ComponentActivity() {
         }
     }
 
-    private fun refuseToAdd() {
-        Toast.makeText(this, "Only an administrator's account can add bookmarks to this server", Toast.LENGTH_LONG).show()
-        finish()
-    }
-
-    private fun startMainActivity() {
-        val intent = Intent(this, MainActivity::class.java)
-        intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-        startActivity(intent)
-        finish()
-    }
 }
-
-
-
-

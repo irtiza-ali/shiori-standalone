@@ -1,6 +1,5 @@
 package com.desarrollodroide.pagekeeper.ui.feed
 
-import com.desarrollodroide.pagekeeper.BuildConfig
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Arrangement
@@ -42,13 +41,9 @@ fun PageLoader(modifier: Modifier = Modifier) {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        if (BuildConfig.STANDALONE) {
-            CircularProgressIndicator(Modifier.size(24.dp))
-        } else {
-            ContainedLoadingIndicator()
-        }
+        CircularProgressIndicator(Modifier.size(24.dp))
         Text(
-            modifier = Modifier.padding(top = if (BuildConfig.STANDALONE) 8.dp else 16.dp),
+            modifier = Modifier.padding(top = 8.dp),
             text = "Loading bookmarks",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

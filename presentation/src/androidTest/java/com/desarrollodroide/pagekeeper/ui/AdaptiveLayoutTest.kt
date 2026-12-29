@@ -1,5 +1,7 @@
 package com.desarrollodroide.pagekeeper.ui
 
+import com.desarrollodroide.pagekeeper.BuildConfig
+import com.desarrollodroide.pagekeeper.ui.feed.item.BookmarkImageTestTag
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.ui.Modifier
@@ -7,7 +9,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -39,8 +40,7 @@ class AdaptiveLayoutTest {
         onClickShare = {},
         onClickCategory = {},
         onClickBookmark = {},
-        onClickEpub = {},
-        onClickSync = {},
+        onFetchDetails = {},
     )
 
     /**
@@ -59,8 +59,6 @@ class AdaptiveLayoutTest {
                 Column(modifier = Modifier.requiredWidth(900.dp).testTag("card")) {
                     BookmarkItem(
                         getBookmark = { Bookmark.mock().copy(id = 1) },
-                        serverURL = "",
-                        token = "",
                         actions = noopActions,
                         viewType = BookmarkViewType.FULL,
                     )
@@ -79,8 +77,6 @@ class AdaptiveLayoutTest {
                 Column(modifier = Modifier.requiredWidth(900.dp)) {
                     BookmarkItem(
                         getBookmark = { Bookmark.mock().copy(id = 1) },
-                        serverURL = "",
-                        token = "",
                         actions = noopActions,
                         viewType = BookmarkViewType.FULL,
                     )
@@ -88,8 +84,8 @@ class AdaptiveLayoutTest {
             }
         }
 
-        rule.onNodeWithContentDescription("Bookmark image", useUnmergedTree = true)
-            .assertHeightIsEqualTo(200.dp)
+        rule.onNodeWithTag(BookmarkImageTestTag, useUnmergedTree = true)
+            .assertHeightIsEqualTo(128.dp)
     }
 
     /** The same height on a phone width card, so the two look like the same component. */
@@ -100,8 +96,6 @@ class AdaptiveLayoutTest {
                 Column(modifier = Modifier.requiredWidth(411.dp)) {
                     BookmarkItem(
                         getBookmark = { Bookmark.mock().copy(id = 1) },
-                        serverURL = "",
-                        token = "",
                         actions = noopActions,
                         viewType = BookmarkViewType.FULL,
                     )
@@ -109,7 +103,7 @@ class AdaptiveLayoutTest {
             }
         }
 
-        rule.onNodeWithContentDescription("Bookmark image", useUnmergedTree = true)
-            .assertHeightIsEqualTo(200.dp)
+        rule.onNodeWithTag(BookmarkImageTestTag, useUnmergedTree = true)
+            .assertHeightIsEqualTo(128.dp)
     }
 }

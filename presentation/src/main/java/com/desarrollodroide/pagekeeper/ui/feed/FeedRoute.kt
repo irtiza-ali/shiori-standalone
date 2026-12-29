@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.ui.platform.LocalDensity
-import com.desarrollodroide.pagekeeper.BuildConfig
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.outlined.Sell
 import androidx.compose.material.icons.Icons
@@ -70,9 +69,7 @@ import com.desarrollodroide.pagekeeper.ui.bookmarkeditor.BookmarkEditorType
 import com.desarrollodroide.pagekeeper.ui.components.ConfirmDialog
 import com.desarrollodroide.pagekeeper.ui.components.ListPaneWidth
 import com.desarrollodroide.pagekeeper.ui.components.LocalFeedInListPane
-import com.desarrollodroide.pagekeeper.ui.components.UpdateCacheDialog
 import com.desarrollodroide.pagekeeper.ui.components.shouldUseTwoPanes
-import java.io.File
 import kotlinx.coroutines.launch
 
 /**
@@ -92,53 +89,25 @@ import kotlinx.coroutines.launch
 @Composable
 fun FeedRoute(
     feedViewModel: FeedViewModel,
-    goToLogin: () -> Unit,
-    openUrlInBrowser: (String) -> Unit,
     onAddManuallyClick: () -> Unit,
-    shareEpubFile: (File) -> Unit,
     onNavigateToSettings: () -> Unit,
     onOpenReadableContent: (Int) -> Unit,
-    onOpenArchive: (Int) -> Unit,
     onNavigateToTags: () -> Unit = {},
 ) {
     // Collapses the large title as the list scrolls; the search row stays put.
     val topBarScrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    val isCategoriesVisible = remember { mutableStateOf(false) }
+    val isCategoriesVisible = rememberSaveable { mutableStateOf(false) }
     val searchQuery by feedViewModel.searchQuery.collectAsState()
     val selectedTags by feedViewModel.selectedTags.collectAsState()
     val showOnlyHiddenTag by feedViewModel.showOnlyHiddenTag.collectAsState()
-    val coroutineScope = rememberCoroutineScope()
-    val bottomSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false, confirmValueChange = { true })
-    val showBottomSheet = remember { mutableStateOf(false) }
-
-    // One collector. This was collected three times — once for the sheet and twice more here,
-    // the second pair identical to each other — and it is a cold flow over a WorkManager
-    // LiveData, so each one was another observer and another run of a map that logs per job.
-    val pendingJobs by feedViewModel.getPendingWorks().collectAsState(initial = emptyList())
     val bookmarkCount by feedViewModel.bookmarkCount.collectAsStateWithLifecycle()
-    if (showBottomSheet.value) {
-        ModalBottomSheet(
-            sheetState = bottomSheetState,
-            onDismissRequest = { showBottomSheet.value = false },
-            shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
-        ) {
-            SyncJobsBottomSheetContent(
-                pendingJobs = pendingJobs,
-                onDismiss = { showBottomSheet.value = false },
-                onRetryAll = { feedViewModel.retryAllPendingJobs() }
-            )
-        }
-    }
-
     val selectedBookmarks by feedViewModel.selectedBookmarks.collectAsStateWithLifecycle()
     SelectionBackHandler(
         selectionActive = selectedBookmarks.isNotEmpty(),
         onClearSelection = { feedViewModel.clearSelection() },
     )
-    val canChangeBookmarks by feedViewModel.canChangeBookmarks.collectAsStateWithLifecycle()
-    val showDeleteSelectedDialog = remember { mutableStateOf(false) }
-    val showUpdateSelectedDialog = remember { mutableStateOf(false) }
-    val showAddTagsDialog = remember { mutableStateOf(false) }
+    val showDeleteSelectedDialog = rememberSaveable { mutableStateOf(false) }
+    val showAddTagsDialog = rememberSaveable { mutableStateOf(false) }
 
     if (showAddTagsDialog.value) {
         AddTagsToSelectionDialog(
@@ -157,8 +126,7 @@ fun FeedRoute(
             tone = DialogTone.Danger,
             destructive = true,
             title = "Delete ${selectedBookmarks.size} bookmarks?",
-            content = if (BuildConfig.STANDALONE) "These bookmarks will be deleted from your library."
-                else "They are removed from this device and from the server. This can't be undone.",
+            content = "These bookmarks will be deleted from your library.",
             confirmButton = "Delete",
             dismissButton = "Cancel",
             onConfirm = {
@@ -168,41 +136,10 @@ fun FeedRoute(
             openDialog = showDeleteSelectedDialog,
         )
     }
-    UpdateCacheDialog(
-        isLoading = false,
-        showDialog = showUpdateSelectedDialog,
-        onConfirm = { keepOldTitle, updateArchive, updateEbook ->
-            feedViewModel.updateCacheForSelected(keepOldTitle, updateArchive, updateEbook)
-            showUpdateSelectedDialog.value = false
-        },
-    )
-
-    val useTwoPaneLayout by feedViewModel.useTwoPaneLayout.collectAsStateWithLifecycle()
-    // Which bookmark the detail pane is showing. Only the id is kept: Bookmark is not
-    // parcelable, and the feed view model can resolve it again after a rotation.
-    var openBookmarkId by rememberSaveable { mutableStateOf<Int?>(null) }
-
-    // Measured rather than taken from a window size class, so the same decision can be
-    // driven from a test by handing the composable a width. It sits outside the scaffold
-    // because the fab slot needs the answer too: in two panes the add button belongs to
-    // the list, not to the window, and the scaffold would otherwise put it over the
-    // article.
     BoxWithConstraints {
-    val twoPanes = !BuildConfig.STANDALONE && shouldUseTwoPanes(useTwoPaneLayout, maxWidth)
-    // Editing is a mode, not a view: it takes the window rather than a pane. Inside the
-    // feed it inherited whatever width the feed had, which in two panes is the 340dp list
-    // column with the other two thirds showing "Nothing open" beside it. Up here it also
-    // gets the editor's own two column layout on a short window, which a 620dp pane is too
-    // narrow to trigger and too short to do without.
     val editingBookmark = feedViewModel.bookmarkSelected.value
     val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val editorOpen = editingBookmark != null && feedViewModel.showBookmarkEditorScreen.value
-    val openSyncSheet: () -> Unit = {
-        coroutineScope.launch {
-            showBottomSheet.value = true
-            bottomSheetState.show()
-        }
-    }
     // Scrolling down slides the library's tools away; scrolling up brings them back.
     val toolbarBehavior = FloatingToolbarDefaults.exitAlwaysScrollBehavior(
         exitDirection = FloatingToolbarExitDirection.Bottom,
@@ -227,11 +164,9 @@ fun FeedRoute(
         ) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
                 LibraryToolbar(
-                    onAddClick = onAddManuallyClick.takeIf { canChangeBookmarks },
+                    onAddClick = onAddManuallyClick,
                     onTagsClick = onNavigateToTags,
-                    onSyncClick = openSyncSheet,
                     onSettingsClick = onNavigateToSettings,
-                    pendingJobs = pendingJobs,
                     modifier = Modifier.offset(y = -lift),
                     scrollBehavior = toolbarBehavior,
                 )
@@ -246,8 +181,7 @@ fun FeedRoute(
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
                 SelectionToolbar(
                     onAddTags = { showAddTagsDialog.value = true },
-                    onUpdate = { showUpdateSelectedDialog.value = true }.takeIf { canChangeBookmarks && !BuildConfig.STANDALONE },
-                    onDelete = { showDeleteSelectedDialog.value = true }.takeIf { canChangeBookmarks },
+                    onDelete = { showDeleteSelectedDialog.value = true },
                     modifier = Modifier.offset(y = -lift),
                 )
             }
@@ -290,65 +224,18 @@ fun FeedRoute(
           CompositionLocalProvider(
               LocalLibraryScrollConnection provides topBarScrollBehavior.nestedScrollConnection,
               LocalToolbarScrollConnection provides toolbarBehavior,
-              // Not during a selection: the bar is about the whole library, and the selection's
-              // own app bar has taken over.
-              LocalSyncBanner provides if (!BuildConfig.STANDALONE && selectedBookmarks.isEmpty()) syncBannerStateOf(pendingJobs, openSyncSheet) else null,
           ) {
-            val feed: @Composable (Modifier) -> Unit = { _ ->
-                FeedScreen(
-                    feedViewModel = feedViewModel,
-                    isCategoriesVisible = isCategoriesVisible,
-                    goToLogin = goToLogin,
-                    openUrlInBrowser = openUrlInBrowser,
-                    shareEpubFile = shareEpubFile,
-                    goToReadableContent = { bookmark ->
-                        if (twoPanes) {
-                            openBookmarkId = bookmark.id
-                        } else {
-                            onOpenReadableContent(bookmark.id)
-                        }
-                    },
-                )
-            }
-
-            when {
-                twoPanes -> {
-                    Row(modifier = Modifier.fillMaxSize()) {
-                        Box(modifier = Modifier.width(ListPaneWidth)) {
-                            CompositionLocalProvider(LocalFeedInListPane provides true) {
-                                feed(Modifier)
-                            }
-                            // Both floating buttons belong to the feed, so in two panes they
-                            // move into the list with it. Left in the scaffold, the add button
-                            // sat at the bottom of the window, which is on top of the article.
-                            libraryToolbar(16.dp)
-                        }
-                        VerticalDivider()
-                        Box(modifier = Modifier.weight(1f)) {
-                            TwoPaneDetail(
-                                bookmarkId = openBookmarkId,
-                                feedViewModel = feedViewModel,
-                                openUrlInBrowser = openUrlInBrowser,
-                                onOpenArchive = onOpenArchive,
-                                onClose = { openBookmarkId = null },
-                            )
-                        }
-                    }
-                }
-
-                else -> {
-                    // The pane can only have been opened on a wider window. Drop it, or
-                    // the selection would come back on the next rotation into landscape.
-                    LaunchedEffect(twoPanes) { openBookmarkId = null }
-                    feed(Modifier)
-                }
-            }
+            FeedScreen(
+                feedViewModel = feedViewModel,
+                isCategoriesVisible = isCategoriesVisible,
+                goToReadableContent = { onOpenReadableContent(it.id) },
+            )
           }
         }
     }
     // Over the scaffold rather than in its button slot, which is only as big as the bar: see
     // libraryToolbar. Under the editor, which covers the feed and its tools alike.
-    if (!twoPanes && !keyboardVisible) {
+    if (!keyboardVisible) {
         libraryToolbar(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp)
     }
     // Over the scaffold, not inside its content. Inside, hiding the feed's app bar

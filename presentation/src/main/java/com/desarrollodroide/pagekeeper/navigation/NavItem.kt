@@ -7,7 +7,6 @@ sealed class NavItem(
     internal val baseRoute: String,
     private val navArgs: List<NavArgs> = emptyList()
 ) {
-    data object LoginNavItem : NavItem("login")
     data object HomeNavItem : NavItem("home")
     data object AddBookmarkNavItem : NavItem("add_bookmark")
     data object SettingsNavItem : NavItem("settings")
@@ -19,12 +18,6 @@ sealed class NavItem(
             return "readable_content/$bookmarkId"
         }
     }
-    data object ArchiveNavItem : NavItem("archive/{bookmarkId}") {
-        fun createRoute(bookmarkId: Int): String = "archive/$bookmarkId"
-    }
-    data object NetworkLoggerNavItem : NavItem("networkLogger")
-    data object LastCrashNavItem: NavItem("lastCrash")
-
     val route = run {
         val argValues = navArgs.map { "{${it.key}}" }
         listOf(baseRoute)

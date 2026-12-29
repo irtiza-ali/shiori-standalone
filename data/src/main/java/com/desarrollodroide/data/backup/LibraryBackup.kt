@@ -6,10 +6,14 @@ import com.desarrollodroide.data.local.preferences.ReaderFontSize
 import com.desarrollodroide.data.local.preferences.SettingsPreferenceDataSource
 import com.desarrollodroide.data.local.room.database.BookmarksDatabase
 import com.desarrollodroide.data.local.room.entity.BookmarkEntity
+import com.desarrollodroide.data.local.room.entity.BookmarkWithTags
+import com.desarrollodroide.data.mapper.toEntityModel
 import com.desarrollodroide.data.local.room.entity.BookmarkHtmlEntity
 import com.desarrollodroide.data.local.room.entity.TagEntity
 import com.desarrollodroide.data.mapper.toDomainModel
+import com.desarrollodroide.data.repository.nextStandaloneBookmarkId
 import com.desarrollodroide.data.website.ArticleExtractor
+import com.desarrollodroide.data.website.BookmarkThumbnails
 import com.desarrollodroide.data.website.rasterImageMime
 import com.desarrollodroide.model.SERVER_TIMESTAMP
 import com.desarrollodroide.model.Tag
@@ -25,10 +29,8 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
-import java.net.URI
 import java.time.LocalDateTime
 import java.util.Locale
-import java.util.UUID
 
 class PreparedBookmarkImport internal constructor(
     val format: BookmarkFileFormat,
@@ -50,6 +52,7 @@ class LibraryBackup(
     private val database: BookmarksDatabase,
     private val preferences: SettingsPreferenceDataSource,
     private val cacheDir: File,
+    private val thumbnails: BookmarkThumbnails,
 ) {
     private val bookmarks = database.bookmarksDao()
     private val tags = database.tagDao()
@@ -99,61 +102,83 @@ class LibraryBackup(
                 val settings = source.settings?.let(BackupSettings::parse)
                 var added = 0
                 var merged = 0
-                val tagIndex = database.withTransaction {
-                    var lastId = bookmarks.maxBookmarkId()
-                    if (replace) {
-                        articles.deleteAll()
-                        bookmarks.clearBookmarkTagCrossRefs()
-                        bookmarks.deleteAll()
-                        tags.deleteAllTags()
-                    }
-                    val knownTags = tags.getAllTags().first().associateByTo(mutableMapOf()) { tagKey(it.name) }
-                    suspend fun resolve(name: String): Tag {
-                        val key = tagKey(name)
-                        val row = knownTags[key] ?: TagEntity(0, name.trim(), 0).let {
-                            it.copy(id = Math.toIntExact(tags.insertLocalTag(it))).also { tag -> knownTags[key] = tag }
+                val imageUrlsToCheck = mutableListOf<String>()
+                val tagIndex = try {
+                    database.withTransaction {
+                        var lastId = bookmarks.maxLocalBookmarkId()
+                        if (replace) {
+                            imageUrlsToCheck.addAll(bookmarks.localImageUrls())
+                            articles.deleteAll()
+                            bookmarks.deleteAll()
+                            tags.deleteAllTags()
                         }
-                        return row.toDomainModel()
+                        val knownTags = tags.getAllTags().first().associateByTo(mutableMapOf()) { tagKey(it.name) }
+                        suspend fun resolve(name: String): Tag {
+                            val key = tagKey(name)
+                            val row = knownTags[key] ?: TagEntity(0, name.trim(), 0).let {
+                                it.copy(id = Math.toIntExact(tags.insertLocalTag(it))).also { tag -> knownTags[key] = tag }
+                            }
+                            return row.toDomainModel()
+                        }
+                        for (name in source.tags.filter(String::isNotBlank)) resolve(name)
+                        val byUrl = bookmarks.getAllWithTags().first().associateByTo(mutableMapOf()) { it.bookmark.normalizedUrl }
+                        val pendingRows = mutableListOf<BookmarkWithTags>()
+                        val pendingArticles = mutableMapOf<Int, BookmarkHtmlEntity>()
+                        suspend fun flush() {
+                            if (pendingRows.isEmpty()) return
+                            bookmarks.insertPageWithTags(pendingRows)
+                            if (pendingArticles.isNotEmpty()) articles.insertOrUpdateAll(pendingArticles.values.toList())
+                            pendingRows.clear()
+                            pendingArticles.clear()
+                        }
+                        for (incoming in source.bookmarks) {
+                            ensureActive()
+                            val key = normalizedBookmarkUrl(incoming.url)
+                            val cached = byUrl[key]
+                            val local = cached?.bookmark
+                            val incomingTags = incoming.tags.filter(String::isNotBlank).map { resolve(it) }
+                            val allTags = (cached?.tags.orEmpty() + incomingTags.map { it.toEntityModel() }).distinctBy { it.id }
+                            val id = local?.id ?: nextStandaloneBookmarkId(lastId).also { lastId = it }
+                            val existingArticle = if (local != null && incoming.article != null) {
+                                (pendingArticles[local.id] ?: articles.getBookmarkHtml(local.id))
+                                    ?.takeIf { it.url == local.url && it.readableContentHtml.isNotBlank() }
+                            } else null
+                            val article = incoming.article?.takeUnless { existingArticle != null }
+                            val existingImage = local?.imageURL.orEmpty()
+                            val needsImage = existingImage.isEmpty() ||
+                                (existingImage.startsWith("file:") && thumbnails.ownedFile(existingImage)?.isFile != true)
+                            val image = incoming.image?.takeIf { needsImage }?.let { bytes ->
+                                thumbnails.write(bytes).also { imageUrlsToCheck += it }
+                            }
+                            if (image != null && existingImage.isNotEmpty()) imageUrlsToCheck += existingImage
+                            val now = serverTimestampNow()
+                            val row = (local ?: BookmarkEntity(
+                                id = id, url = incoming.url, title = incoming.title.ifBlank { incoming.url },
+                                excerpt = incoming.excerpt, author = incoming.author,
+                                createdAt = validTimestamp(incoming.created) ?: now,
+                                modified = validTimestamp(incoming.modified) ?: validTimestamp(incoming.created) ?: now,
+                                imageURL = "", hasContent = false,
+                            )).copy(
+                                title = local?.title?.takeUnless { it.isBlank() || it == local.url }
+                                    ?: incoming.title.ifBlank { local?.url ?: incoming.url },
+                                excerpt = local?.excerpt?.takeIf(String::isNotBlank) ?: incoming.excerpt,
+                                author = local?.author?.takeIf(String::isNotBlank) ?: incoming.author,
+                                imageURL = image ?: local?.imageURL.orEmpty(),
+                                hasContent = article != null || existingArticle != null || local?.hasContent == true,
+                                articleRequestKey = if (article == null) local?.articleRequestKey else null,
+                            )
+                            val withTags = BookmarkWithTags(row, allTags)
+                            pendingRows += withTags
+                            if (article != null) pendingArticles[id] = BookmarkHtmlEntity(id, row.url, article)
+                            if (pendingRows.size >= 200) flush()
+                            byUrl[key] = withTags
+                            if (local == null) added++ else merged++
+                        }
+                        flush()
+                        knownTags
                     }
-                    for (name in source.tags.filter(String::isNotBlank)) resolve(name)
-                    val byUrl = bookmarks.getAll().first().associateByTo(mutableMapOf()) { identity(it.url) }
-                    for (incoming in source.bookmarks) {
-                        ensureActive()
-                        val key = identity(incoming.url)
-                        val local = byUrl[key]
-                        val incomingTags = incoming.tags.filter(String::isNotBlank).map { resolve(it) }
-                        val allTags = (local?.tags.orEmpty() + incomingTags).distinctBy { it.id }
-                        val id = local?.id ?: Math.incrementExact(lastId).also { lastId = it }
-                        val existingArticle = if (local != null && incoming.article != null) {
-                            articles.getBookmarkHtml(local.id)
-                                ?.takeIf { it.url == local.url && it.readableContentHtml.isNotBlank() }
-                        } else null
-                        val article = incoming.article?.takeUnless { existingArticle != null }
-                        val image = if (local?.imageURL.isNullOrEmpty()) incoming.image?.let(::restoreImage) else null
-                        val now = serverTimestampNow()
-                        val row = (local ?: BookmarkEntity(
-                            id = id, url = incoming.url, title = incoming.title.ifBlank { incoming.url },
-                            excerpt = incoming.excerpt, author = incoming.author, isPublic = 0,
-                            createdAt = validTimestamp(incoming.created) ?: now,
-                            modified = validTimestamp(incoming.modified) ?: validTimestamp(incoming.created) ?: now,
-                            imageURL = "", hasContent = false, hasArchive = false, hasEbook = false,
-                            tags = emptyList(), createArchive = false, createEbook = false,
-                        )).copy(
-                            title = local?.title?.takeUnless { it.isBlank() || it == local.url }
-                                ?: incoming.title.ifBlank { local?.url ?: incoming.url },
-                            excerpt = local?.excerpt?.takeIf(String::isNotBlank) ?: incoming.excerpt,
-                            author = local?.author?.takeIf(String::isNotBlank) ?: incoming.author,
-                            tags = allTags,
-                            imageURL = image ?: local?.imageURL.orEmpty(),
-                            hasContent = article != null || existingArticle != null || local?.hasContent == true,
-                            articleRequestKey = if (article == null) local?.articleRequestKey else null,
-                        )
-                        bookmarks.insertPageWithTags(listOf(row))
-                        if (article != null) articles.insertOrUpdate(BookmarkHtmlEntity(id, row.url, article))
-                        byUrl[key] = row
-                        if (local == null) added++ else merged++
-                    }
-                    knownTags
+                } finally {
+                    thumbnails.deleteUnreferenced(bookmarks, imageUrlsToCheck)
                 }
                 val settingsRestored = if (replace) {
                     try {
@@ -173,7 +198,7 @@ class LibraryBackup(
         val settings = if (full) backupSettings() else null
         return database.withTransaction {
             var assetBytes = 0L
-            val rows = bookmarks.getAll().first().sortedBy { it.id }.map { row ->
+            val rows = bookmarks.getAllWithTags().first().sortedBy { it.bookmark.id }.map { (row, tags) ->
                 val article = if (full && row.hasContent) {
                     articles.getBookmarkHtml(row.id)?.takeIf { it.url == row.url }?.readableContentHtml
                 } else null
@@ -182,7 +207,7 @@ class LibraryBackup(
                 require(assetBytes <= 48L * 1024 * 1024) { "This library exceeds the ZIP backup size limit." }
                 PortableBookmark(
                     row.url, row.title, row.excerpt, row.author, row.createdAt, row.modified,
-                    row.tags.map { it.name }, article, image,
+                    tags.map { it.name }, article, image,
                 )
             }
             PortableLibrary(rows, tags.getAllTags().first().map { it.name }.sorted(), settings)
@@ -192,19 +217,16 @@ class LibraryBackup(
     private fun cachedImage(url: String): ByteArray? {
         if (!url.startsWith("file:")) return null
         return runCatching {
-            val file = File(URI(url)).canonicalFile
-            if (file.parentFile != cacheDir.canonicalFile || !file.name.startsWith("website-") ||
-                file.length() !in 1L..BookmarkFiles.MAX_IMAGE.toLong()
-            ) null else file.readBytes().takeIf { rasterImageMime(it) != null }
+            val file = thumbnails.ownedFile(url) ?: return null
+            if (file.length() !in 1L..BookmarkFiles.MAX_IMAGE.toLong()) null
+            else file.readBytes().takeIf { rasterImageMime(it) != null }
         }.getOrNull()
     }
 
-    private fun restoreImage(bytes: ByteArray): String =
-        File(cacheDir, "website-${UUID.randomUUID()}.img").apply { writeBytes(bytes) }.toURI().toString()
-
     private suspend fun backupSettings() = JsonObject().apply {
-        addProperty("theme", preferences.getThemeMode().name)
-        addProperty("dynamicColors", preferences.getUseDynamicColors())
+        val (theme, dynamicColors) = preferences.getAppearance()
+        addProperty("theme", theme.name)
+        addProperty("dynamicColors", dynamicColors)
         addProperty("compactView", preferences.compactViewFlow.first())
         addProperty("twoPane", preferences.useTwoPaneLayoutFlow.first())
         addProperty("autoAdd", preferences.autoAddBookmarkFlow.first())
@@ -216,8 +238,8 @@ class LibraryBackup(
     private suspend fun restoreSettings(settings: BackupSettings?, tagIndex: Map<String, TagEntity>) {
         preferences.setSelectedCategories(emptyList())
         preferences.setHideTag(settings?.hiddenTag?.let { tagIndex[tagKey(it)]?.toDomainModel() })
-        settings?.theme?.let(preferences::setTheme)
-        settings?.dynamicColors?.let(preferences::setUseDynamicColors)
+        settings?.theme?.let { preferences.setTheme(it) }
+        settings?.dynamicColors?.let { preferences.setUseDynamicColors(it) }
         settings?.compactView?.let { preferences.setCompactView(it) }
         settings?.twoPane?.let { preferences.setUseTwoPaneLayout(it) }
         settings?.autoAdd?.let { preferences.setAutoAddBookmark(it) }
@@ -254,7 +276,6 @@ private data class BackupSettings(
 }
 
 private fun tagKey(name: String) = name.trim().lowercase(Locale.ROOT)
-private fun identity(url: String) = (portableUrl(url, allowUserInfo = true) ?: url.trim()).substringBefore('#')
 private fun validTimestamp(value: String) = value.takeIf {
     runCatching { LocalDateTime.parse(it, SERVER_TIMESTAMP) }.isSuccess
 }

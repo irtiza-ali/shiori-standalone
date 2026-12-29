@@ -1,5 +1,12 @@
 package com.desarrollodroide.pagekeeper.ui.settings
 
+import com.desarrollodroide.pagekeeper.ui.components.DialogTone
+import com.desarrollodroide.pagekeeper.ui.components.DialogDismissButton
+import com.desarrollodroide.pagekeeper.ui.components.DialogConfirmButton
+import com.desarrollodroide.pagekeeper.ui.components.ShioriAlertDialog
+import com.desarrollodroide.pagekeeper.R
+import androidx.compose.ui.res.stringResource
+import android.content.ContentResolver
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -8,25 +15,23 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.CloudUpload
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import com.desarrollodroide.data.backup.BookmarkFileFormat
 import com.desarrollodroide.data.backup.LibraryBackup
 import com.desarrollodroide.data.backup.PreparedBookmarkImport
 import com.desarrollodroide.pagekeeper.ui.components.InfiniteProgressDialog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import org.koin.compose.koinInject
 import java.time.LocalDate
 
 internal class LibraryBackupActions(
@@ -54,123 +59,88 @@ internal fun LibraryBackupSection(actions: LibraryBackupActions) {
 
 @Composable
 internal fun rememberLibraryBackupActions(
+    transfer: LibraryBackupViewModel,
     onReplacement: () -> Unit,
-    backup: LibraryBackup = koinInject(),
 ): LibraryBackupActions {
-    val resolver = LocalContext.current.contentResolver
-    val scope = rememberCoroutineScope()
     var exporting by rememberSaveable { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
-    var result by rememberSaveable { mutableStateOf<String?>(null) }
-    var prepared by remember { mutableStateOf<PreparedBookmarkImport?>(null) }
-    var confirmingReplacement by rememberSaveable { mutableStateOf(false) }
+    val busy = transfer.busy
+    var result by transfer::result
+    var prepared by transfer::prepared
+    var confirmingReplacement by transfer::confirmingReplacement
 
-    fun runOperation(failure: String, operation: suspend () -> Unit) {
-        busy = true
-        scope.launch {
-            try {
-                operation()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: IllegalArgumentException) {
-                result = e.message?.takeIf { it.endsWith(".") } ?: failure
-            } catch (_: Exception) {
-                result = failure
-            } finally {
-                busy = false
-            }
-        }
-    }
-
-    fun export(uri: Uri?, format: BookmarkFileFormat) {
-        if (uri == null) return
-        runOperation("Could not write the export. Try a different destination.") {
-            val count = backup.export(format) {
-                checkNotNull(resolver.openOutputStream(uri, "wt"))
-            }
-            result = "Exported $count bookmarks."
+    LaunchedEffect(transfer.replacementCompleted) {
+        if (transfer.replacementCompleted) {
+            transfer.replacementCompleted = false
+            onReplacement()
         }
     }
 
     val html = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(BookmarkFileFormat.HTML.mimeType)) {
-        export(it, BookmarkFileFormat.HTML)
+        it?.let { uri -> transfer.export(uri, BookmarkFileFormat.HTML) }
     }
     val json = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(BookmarkFileFormat.JSON.mimeType)) {
-        export(it, BookmarkFileFormat.JSON)
+        it?.let { uri -> transfer.export(uri, BookmarkFileFormat.JSON) }
     }
     val zip = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(BookmarkFileFormat.ZIP.mimeType)) {
-        export(it, BookmarkFileFormat.ZIP)
+        it?.let { uri -> transfer.export(uri, BookmarkFileFormat.ZIP) }
     }
-    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            runOperation("Could not read the file. Choose a valid bookmark or backup file.") {
-                prepared = backup.prepare { checkNotNull(resolver.openInputStream(uri)) }
-                confirmingReplacement = false
-            }
-        }
-    }
-
-    fun restore(selection: PreparedBookmarkImport, replace: Boolean) {
-        prepared = null
-        confirmingReplacement = false
-        runOperation("Could not restore the library from this file.") {
-            val imported = backup.restore(selection, replace)
-            if (replace) onReplacement()
-            result = buildString {
-                append("Added ${imported.added} bookmarks and merged ${imported.merged} duplicates.")
-                if (imported.skipped > 0) append(" Skipped ${imported.skipped} unsupported links.")
-                if (!imported.settingsRestored) append(" The library was restored. Some settings could not be applied.")
-            }
-        }
+    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
+        it?.let(transfer::prepare)
     }
 
     if (busy) InfiniteProgressDialog(onDismissRequest = {})
     result?.let { message ->
-        AlertDialog(
+        ShioriAlertDialog(
             onDismissRequest = { result = null },
-            title = { Text("Library transfer") },
+            title = stringResource(R.string.backup_transfer_title),
             text = { Text(message) },
-            confirmButton = { TextButton(onClick = { result = null }) { Text("OK") } },
+            confirmButton = { DialogConfirmButton(stringResource(R.string.action_ok), onClick = { result = null }) },
         )
     }
-    if (exporting) AlertDialog(
+    if (exporting) ShioriAlertDialog(
         onDismissRequest = { exporting = false },
-        title = { Text("Export library") },
+        title = stringResource(R.string.backup_export_title),
         text = {
             Column {
                 TextButton(modifier = Modifier.fillMaxWidth(), onClick = {
                     exporting = false
                     html.launch("shiori-bookmarks.html")
-                }) { Text("Browser bookmarks (.html)") }
+                }) { Text(stringResource(R.string.backup_export_html)) }
                 TextButton(modifier = Modifier.fillMaxWidth(), onClick = {
                     exporting = false
                     json.launch("shiori-bookmarks.json")
-                }) { Text("Bookmarks and metadata (.json)") }
+                }) { Text(stringResource(R.string.backup_export_json)) }
                 TextButton(modifier = Modifier.fillMaxWidth(), onClick = {
                     exporting = false
                     zip.launch("shiori-backup-${LocalDate.now()}.zip")
-                }) { Text("Full backup with offline articles (.zip)") }
+                }) { Text(stringResource(R.string.backup_export_zip)) }
             }
         },
-        confirmButton = { TextButton(onClick = { exporting = false }) { Text("Cancel") } },
+        confirmButton = {},
+        dismissButton = { DialogDismissButton(stringResource(R.string.action_cancel)) { exporting = false } },
     )
     prepared?.let { selection ->
         if (confirmingReplacement) {
-            AlertDialog(
+            ShioriAlertDialog(
                 onDismissRequest = { confirmingReplacement = false },
-                title = { Text("Replace the entire library?") },
-                text = { Text("This removes your current bookmarks, tags, and offline articles, then restores the selected ZIP.") },
+                title = stringResource(R.string.backup_replace_title),
+                tone = DialogTone.Danger,
+                text = { Text(stringResource(R.string.backup_replace_detail)) },
                 confirmButton = {
-                    TextButton(onClick = { restore(selection, replace = true) }) { Text("Replace library") }
+                    DialogConfirmButton(
+                        text = stringResource(R.string.backup_replace_action),
+                        destructive = true,
+                        onClick = { transfer.restore(selection, replace = true) },
+                    )
                 },
                 dismissButton = {
-                    TextButton(onClick = { confirmingReplacement = false }) { Text("Back") }
+                    DialogDismissButton(stringResource(R.string.action_back)) { confirmingReplacement = false }
                 },
             )
         } else {
-            AlertDialog(
+            ShioriAlertDialog(
                 onDismissRequest = { prepared = null },
-                title = { Text("Import bookmarks") },
+                title = stringResource(R.string.backup_import_title),
                 text = {
                     Text(buildString {
                         append("Found ${selection.bookmarks} bookmarks. Merge keeps your existing library and combines tags on duplicate links.")
@@ -178,12 +148,12 @@ internal fun rememberLibraryBackupActions(
                     })
                 },
                 confirmButton = {
-                    TextButton(onClick = { restore(selection, replace = false) }) { Text("Merge") }
+                    DialogConfirmButton(stringResource(R.string.backup_import_merge), onClick = { transfer.restore(selection, replace = false) })
                 },
                 dismissButton = {
-                    TextButton(onClick = { prepared = null }) { Text("Cancel") }
+                    DialogDismissButton(stringResource(R.string.action_cancel)) { prepared = null }
                     if (selection.canReplace) {
-                        TextButton(onClick = { confirmingReplacement = true }) { Text("Replace…") }
+                        DialogDismissButton(stringResource(R.string.backup_import_replace)) { confirmingReplacement = true }
                     }
                 },
             )
@@ -194,4 +164,63 @@ internal fun rememberLibraryBackupActions(
         importFile = { if (!busy) importer.launch(arrayOf("*/*")) },
         exportFile = { if (!busy) exporting = true },
     )
+}
+
+
+internal class LibraryBackupViewModel(
+    private val backup: LibraryBackup,
+    private val resolver: ContentResolver,
+) : ViewModel() {
+    var prepared by mutableStateOf<PreparedBookmarkImport?>(null)
+    var confirmingReplacement by mutableStateOf(false)
+    var result by mutableStateOf<String?>(null)
+    var replacementCompleted by mutableStateOf(false)
+    var busy by mutableStateOf(false)
+        private set
+
+    fun export(uri: Uri, format: BookmarkFileFormat) {
+        runOperation("Could not write the export. Try a different destination.") {
+            val count = backup.export(format) { checkNotNull(resolver.openOutputStream(uri, "wt")) }
+            result = "Exported $count bookmarks."
+        }
+    }
+
+    fun prepare(uri: Uri) {
+        runOperation("Could not read the file. Choose a valid bookmark or backup file.") {
+            prepared = backup.prepare { checkNotNull(resolver.openInputStream(uri)) }
+            confirmingReplacement = false
+        }
+    }
+
+    fun restore(selection: PreparedBookmarkImport, replace: Boolean) {
+        runOperation("Could not restore the library from this file.") {
+            prepared = null
+            confirmingReplacement = false
+            val imported = backup.restore(selection, replace)
+            if (replace) replacementCompleted = true
+            result = buildString {
+                append("Added ${imported.added} bookmarks and merged ${imported.merged} duplicates.")
+                if (imported.skipped > 0) append(" Skipped ${imported.skipped} unsupported links.")
+                if (!imported.settingsRestored) append(" The library was restored. Some settings could not be applied.")
+            }
+        }
+    }
+
+    private fun runOperation(failure: String, operation: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        viewModelScope.launch {
+            try {
+                operation()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IllegalArgumentException) {
+                result = e.message?.takeIf(String::isNotBlank) ?: failure
+            } catch (_: Exception) {
+                result = failure
+            } finally {
+                busy = false
+            }
+        }
+    }
 }

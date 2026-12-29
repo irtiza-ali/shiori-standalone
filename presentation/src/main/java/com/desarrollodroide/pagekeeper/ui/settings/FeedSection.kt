@@ -1,6 +1,5 @@
 package com.desarrollodroide.pagekeeper.ui.settings
 
-import com.desarrollodroide.pagekeeper.BuildConfig
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Sell
@@ -29,11 +28,8 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FeedSection(
-    compactView: Boolean,
+    compactView: Boolean?,
     onCompactViewChanged: (Boolean) -> Unit,
-    useTwoPaneLayout: Boolean,
-    onUseTwoPaneLayoutChanged: (Boolean) -> Unit,
-    onClickHideDialogOption: () -> Unit,
     onHideTagChanged: (Tag?) -> Unit,
     tagsUiState: UiState<List<Tag>>,
     hideTag: Tag?,
@@ -52,15 +48,7 @@ fun FeedSection(
             checked = compactView,
             onCheckedChange = onCompactViewChanged
         )
-        if (!BuildConfig.STANDALONE) {
-            SwitchOption(
-                title = "Two panes on large screens",
-                icon = Icons.Filled.ViewColumn,
-                subtitle = "Read an article beside the list instead of over it",
-                checked = useTwoPaneLayout,
-                onCheckedChange = onUseTwoPaneLayoutChanged
-            )
-        }
+
         ClickableOption(
             title = "Manage tags",
             icon = Icons.Filled.Style,
@@ -73,15 +61,13 @@ fun FeedSection(
             subtitle = hideTag?.name ?: "None",
             onClick = {
                 hideTagSheetRequested = true
-                onClickHideDialogOption()
+
             }
         )
     }
 
     // Closing it only stops waiting: tags that arrive later are kept for the next time.
-    if (hideTagSheetRequested && tagsUiState.isLoading) {
-        InfiniteProgressDialog(onDismissRequest = { hideTagSheetRequested = false })
-    }
+
     if (hideTagSheetRequested && tagsUiState.error != null) {
         ConfirmDialog(
             icon = Icons.Filled.Error,
@@ -108,10 +94,10 @@ fun FeedSection(
                 hideTag = hideTag,
                 uniqueCategories = categories,
                 onApply = { selectedTag ->
+                    onHideTagChanged(selectedTag)
                     scope.launch {
                         sheetStateCategories.hide()
                         hideTagSheetRequested = false
-                        onHideTagChanged(selectedTag)
                     }
                 },
             )

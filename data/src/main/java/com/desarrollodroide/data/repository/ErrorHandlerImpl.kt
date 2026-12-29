@@ -2,7 +2,6 @@ package com.desarrollodroide.data.repository
 
 import com.desarrollodroide.common.result.ErrorHandler
 import com.desarrollodroide.common.result.Result
-import com.desarrollodroide.data.helpers.SESSION_HAS_BEEN_EXPIRED
 import java.io.IOException
 import java.sql.SQLException
 
@@ -20,8 +19,6 @@ class ErrorHandlerImpl : ErrorHandler {
         throwable: Throwable?,
         message: String?
     ): Result.ErrorType {
-        return if (message?.contains(SESSION_HAS_BEEN_EXPIRED) == true)
-            Result.ErrorType.SessionExpired(throwable, message) else
-            Result.ErrorType.HttpError(throwable, statusCode, message)
+        return Result.ErrorType.HttpError(throwable, statusCode, message)
     }
 }

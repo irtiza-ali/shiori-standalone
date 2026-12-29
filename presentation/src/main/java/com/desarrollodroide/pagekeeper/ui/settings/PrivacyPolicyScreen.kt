@@ -8,7 +8,7 @@ fun PrivacyPolicyScreen(
 ) {
     LegalDocumentScreen(
         title = "Privacy policy",
-        sections = PrivacyPolicySections,
+        sections = StandalonePrivacySections,
         onBack = onBack,
     )
 }
@@ -47,4 +47,27 @@ private val PrivacyPolicySections = listOf(
             heading = "Contact",
             body = "For questions about this policy, write to desarrollodroide@gmail.com.",
         ),
+)
+
+private val StandalonePrivacySections = listOf(
+    LegalSection(
+        heading = "Local storage",
+        body = "Shiori Standalone stores bookmarks, tags, settings, thumbnails, and saved articles in the app on your device. It requires no account. The app has no ads or analytics.",
+    ),
+    LegalSection(
+        heading = "Website requests",
+        body = "When Shiori fetches website details or downloads an article, it contacts the page and any image hosts directly over HTTPS. Those sites can see your IP address and the requested URLs. You can turn off automatic article downloads in Settings. Reading a saved article works offline.",
+    ),
+    LegalSection(
+        heading = "Sharing and backups",
+        body = "Links you share go to the app you choose. Exports are written to the location you select. A full ZIP can contain your bookmarks, tags, settings, saved articles, and images.",
+    ),
+    LegalSection(
+        heading = "Deleting your data",
+        body = "Delete bookmarks and saved articles in Shiori. Clearing the app's storage in Android settings or uninstalling it removes its local data. Exported files remain in the locations where you saved them.",
+    ),
+    LegalSection(
+        heading = "Contact",
+        body = "You can report a privacy concern through the Shiori Standalone GitHub repository linked in Settings.",
+    ),
 )

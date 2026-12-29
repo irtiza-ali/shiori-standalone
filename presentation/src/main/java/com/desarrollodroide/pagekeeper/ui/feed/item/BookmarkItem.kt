@@ -1,5 +1,7 @@
 package com.desarrollodroide.pagekeeper.ui.feed.item
 
+import com.desarrollodroide.pagekeeper.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
@@ -29,10 +31,10 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import com.desarrollodroide.pagekeeper.BuildConfig
 import com.desarrollodroide.pagekeeper.ui.readablecontent.OfflineArticleDialog
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
@@ -48,11 +50,9 @@ data class BookmarkActions(
     val onClickShare: (GetBookmark) -> Unit,
     val onClickCategory: (Tag) -> Unit,
     val onClickBookmark: (GetBookmark) -> Unit,
-    val onClickEpub: (GetBookmark) -> Unit,
-    val onClickSync: ((GetBookmark) -> Unit)?,
+    val onFetchDetails: ((GetBookmark) -> Unit)?,
     val onToggleSelection: (Int) -> Unit = {},
     /** Re-fetch just this bookmark; what the pending banner offers. */
-    val onClickRefresh: (GetBookmark) -> Unit = {},
     val onManageOfflineArticle: (() -> Unit)? = null,
 )
 
@@ -68,31 +68,30 @@ typealias GetBookmark = () -> Bookmark
 @Composable
 fun BookmarkItem(
     getBookmark: GetBookmark,
-    serverURL: String,
-    token: String,
     actions: BookmarkActions,
     viewType: BookmarkViewType,
     isSelected: Boolean = false,
     isSelectionMode: Boolean = false,
-    isRefreshing: Boolean = false,
-    hasSettledEmpty: Boolean = false,
 ) {
     var showOfflineArticle by rememberSaveable { mutableStateOf(false) }
-    val cardActions = if (BuildConfig.STANDALONE && getBookmark().hasContent) {
-        actions.copy(onManageOfflineArticle = { showOfflineArticle = true })
+    val cardActions = if (getBookmark().hasContent) {
+        remember(actions) { actions.copy(onManageOfflineArticle = { showOfflineArticle = true }) }
     } else {
         actions
     }
-    if (BuildConfig.STANDALONE && showOfflineArticle) {
+    if (showOfflineArticle) {
         OfflineArticleDialog(bookmark = getBookmark(), onDismiss = { showOfflineArticle = false })
     }
 
+    val selectionLabel = stringResource(if (isSelected) R.string.bookmark_deselect else R.string.bookmark_select)
     Card(
         modifier = Modifier
             .fillMaxWidth()
             // Long press starts batch edit. Once it is running a plain tap picks bookmarks instead
             // of opening them, otherwise selecting a second one would navigate away from the list.
             .combinedClickable(
+                onClickLabel = if (isSelectionMode) selectionLabel else stringResource(R.string.bookmark_open),
+                onLongClickLabel = if (isSelectionMode) selectionLabel else stringResource(R.string.bookmark_start_selection),
                 onClick = {
                     if (isSelectionMode) {
                         actions.onToggleSelection(getBookmark().id)
@@ -128,20 +127,12 @@ fun BookmarkItem(
         when (viewType) {
             BookmarkViewType.FULL -> FullBookmarkView(
                 getBookmark = getBookmark,
-                serverURL = serverURL,
-                token = token,
                 actions = cardActions,
-                isRefreshing = isRefreshing,
-                hasSettledEmpty = hasSettledEmpty,
             )
 
             BookmarkViewType.SMALL -> SmallBookmarkView(
                 getBookmark = getBookmark,
-                serverURL = serverURL,
-                token = token,
                 actions = cardActions,
-                isRefreshing = isRefreshing,
-                hasSettledEmpty = hasSettledEmpty,
             )
         }
         // While picking, every card carries a check on its picture's corner: filled when picked,
@@ -197,21 +188,16 @@ private fun BookmarkItemPreview() {
             onClickShare = { },
             onClickCategory = { },
             onClickBookmark = { },
-            onClickEpub = { },
-            onClickSync = { }
+            onFetchDetails = { }
         )
         Column {
             BookmarkItem(
                 getBookmark = { mockBookmark },
-                serverURL = "",
-                token = "",
                 actions = actions,
                 viewType = BookmarkViewType.FULL
             )
             BookmarkItem(
                 getBookmark = { mockBookmark },
-                serverURL = "",
-                token = "",
                 actions = actions,
                 viewType = BookmarkViewType.SMALL
             )

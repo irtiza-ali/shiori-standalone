@@ -12,10 +12,8 @@
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
 
-# Protobuf lite, used by the proto DataStore that stores the session, the token and the user's
 # preferences.
 #
-# GeneratedMessageLite reads and writes its fields reflectively by their generated names, so
 # renaming them breaks it at runtime and not at build time. Observed on a Pixel Fold, the app
 # dying on launch before drawing anything:
 #
@@ -23,29 +21,9 @@
 #   [public boolean yd3.e, public boolean yd3.f, public boolean yd3.g, ...]
 #
 # makeArchivePublic_ is a field of the generated preferences message. R8 had renamed it to e.
--keep class * extends com.google.protobuf.GeneratedMessageLite { *; }
 
-# Gson maps these by field name, so renaming the fields silently produces nulls.
-#
-# The model classes carry no @SerializedName at all, and the DTOs annotate only 4 of their fields;
-# the rest rely on the name matching the JSON key. Nothing fails at build time: the object comes
-# back with every unmatched field null, and a non-null Kotlin property holding null blows up
-# somewhere far away.
-#
-# Observed on a device: the feed died in Compose text layout, three frames deep in a FlowRow,
-#
-#   java.lang.NullPointerException: Attempt to invoke virtual method 'int java.lang.String.length()'
-#   at androidx.compose.ui.text.AndroidParagraphIntrinsics.getMayHaveNewLine$ui_text
-#
-# which was a tag chip drawing Tag.name. Tag round trips through Gson inside TagsConverter, Room's
-# type converter for the tags column, so every tag in the local database came back nameless.
-#
-# The DTOs need the same treatment for a second reason: Mapper.toEditBookmarkJson filters the edit
-# payload with a Gson ExclusionStrategy that compares f.name against the literals "hasEbook" and
-# "createEbook". Renamed fields never match, the strategy quietly excludes nothing, and the edit
-# request carries fields the server does not expect.
--keep class com.desarrollodroide.model.** { *; }
--keep class com.desarrollodroide.network.model.** { *; }
+# Room stores Tag as Gson JSON. Preserve the field names so existing libraries remain readable.
+-keep class com.desarrollodroide.model.Tag { *; }
 
 # TagsConverter resolves List<Tag> through a TypeToken. Without the generic signature Gson cannot
 # tell what the list holds and hands back LinkedTreeMaps.

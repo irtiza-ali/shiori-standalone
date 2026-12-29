@@ -74,10 +74,29 @@ fun sharedBookmarkTitle(
  * went to the server as the url (Play review on 1.52.03). The first http(s) link in the text is
  * taken. Text with no such link is passed through for the form and the server to judge, as before.
  */
-fun sharedLinkUrl(sharedText: String): String =
-    HTTP_LINK.find(sharedText)?.value ?: sharedText.trim()
+fun sharedLinkUrl(sharedText: String): String {
+    val text = sharedText.trim()
+    val match = HTTP_LINK.find(text)?.value ?: return text
+    if (match == text) return match
 
-private val HTTP_LINK = Regex("""https?://\S+""", RegexOption.IGNORE_CASE)
+    var parentheses = match.count { it == '(' } - match.count { it == ')' }
+    var brackets = match.count { it == '[' } - match.count { it == ']' }
+    var braces = match.count { it == '{' } - match.count { it == '}' }
+    var end = match.length
+    while (end > 0) {
+        when (match[end - 1]) {
+            '.', ',', ';', ':' -> Unit
+            ')' -> if (parentheses >= 0) break else parentheses++
+            ']' -> if (brackets >= 0) break else brackets++
+            '}' -> if (braces >= 0) break else braces++
+            else -> break
+        }
+        end--
+    }
+    return match.substring(0, end)
+}
+
+private val HTTP_LINK = Regex("""https?://[^\s<>"“”]+""", RegexOption.IGNORE_CASE)
 private val WHITESPACE = Regex("""\s+""")
 
 private val SCHEME = Regex("^[a-zA-Z][a-zA-Z0-9+.-]*://")

@@ -1,4 +1,22 @@
-# Shiori Standalone .23 release candidate
+# Shiori Standalone release candidates
+
+## 1.54.01-standalone.24
+
+The optimized, test-signed build uses `org.shiori.standalone` and version code
+85. It can update an earlier standalone build signed with the same test key.
+See the [GitHub prerelease](https://github.com/irtiza-ali/shiori-standalone/releases/tag/v1.54.01-standalone.24)
+for the APK and checksum.
+
+This build completes the standalone architecture cleanup and upgrades Room
+to schema 11. The migration preserves bookmark associations and saved article
+content. It also recovers legacy tags by name when their old IDs are missing,
+including when a generated tag ID collides with one in the legacy data.
+
+The [validation workflow](https://github.com/irtiza-ali/shiori-standalone/actions/workflows/standalone-validation.yml)
+runs the migration regression on Android 8, 9, 10, and 15. The results below
+apply to the earlier .23 APK.
+
+## 1.54.01-standalone.23
 
 The candidate is the optimized, test-signed `1.54.01-standalone.23` APK
 (`org.shiori.standalone`, version code 84). Android can update an earlier

@@ -40,8 +40,6 @@ class CardRedrawTest {
         excerpt = "",
         imageURL = "",
         hasContent = false,
-        hasArchive = false,
-        hasEbook = false,
         tags = emptyList(),
         createAt = "2026-11-21 13:54:00",
         modified = "2026-11-21 13:54:00",
@@ -59,8 +57,7 @@ class CardRedrawTest {
         onClickShare = { },
         onClickCategory = { },
         onClickBookmark = { },
-        onClickEpub = { },
-        onClickSync = { },
+        onFetchDetails = { },
         onToggleSelection = { },
     )
 
@@ -73,8 +70,6 @@ class CardRedrawTest {
                 val bookmark = row.value
                 BookmarkItem(
                     getBookmark = { bookmark },
-                    serverURL = "http://test",
-                    token = "",
                     viewType = viewType,
                     actions = noActions,
                 )

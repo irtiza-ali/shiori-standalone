@@ -1,6 +1,7 @@
 package com.desarrollodroide.pagekeeper.ui.tags
 
-import com.desarrollodroide.pagekeeper.BuildConfig
+import com.desarrollodroide.pagekeeper.R
+import androidx.compose.ui.res.stringResource
 import com.desarrollodroide.pagekeeper.ui.components.CompactScreenHeader
 import androidx.compose.material.icons.outlined.NewLabel
 import com.desarrollodroide.pagekeeper.ui.components.DialogTone
@@ -127,8 +128,6 @@ fun TagsScreen(
     BackHandler { onBack() }
 
     val tags by tagsViewModel.tags.collectAsStateWithLifecycle()
-    val uiState by tagsViewModel.tagsUiState.collectAsStateWithLifecycle()
-    val canDelete by tagsViewModel.canDeleteTags.collectAsStateWithLifecycle()
     val actionError by tagsViewModel.actionError.collectAsStateWithLifecycle()
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
@@ -151,8 +150,7 @@ fun TagsScreen(
 
     Scaffold(
         // The fixed standalone header has no collapse range. Give the list the entire gesture.
-        modifier = if (BuildConfig.STANDALONE) Modifier
-        else Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        modifier = Modifier,
         topBar = {
             TagsHeader(
                 tagCount = tags.size,
@@ -195,12 +193,12 @@ fun TagsScreen(
         ) {
             TagsContent(
                 tags = tags,
-                isLoading = uiState.isLoading,
-                loadError = uiState.error,
-                onRetry = tagsViewModel::refresh,
+                isLoading = false,
+                loadError = null,
+                onRetry = {},
                 onRename = { tagBeingEdited = it },
                 // Null takes "Delete" out of the menus.
-                onDelete = if (canDelete) { tag -> tagBeingDeleted = tag } else null,
+                onDelete = { tagBeingDeleted = it },
                 query = query,
                 sortByName = sortByName,
                 onSortChange = { sortByName = it },
@@ -268,22 +266,20 @@ private fun TagsHeader(
     onBack: () -> Unit,
     scrollBehavior: TopAppBarScrollBehavior,
 ) {
-    if (BuildConfig.STANDALONE) {
-        Column {
-            CompactScreenHeader(title = "Tags", onBack = onBack)
-            if (showSearch) {
-                Box(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp)) {
-                    TagSearchField(
-                        query = query,
-                        onQueryChange = onQueryChange,
-                        tagCount = tagCount,
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    )
-                }
+    Column {
+        CompactScreenHeader(title = "Tags", onBack = onBack)
+        if (showSearch) {
+            Box(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp)) {
+                TagSearchField(
+                    query = query,
+                    onQueryChange = onQueryChange,
+                    tagCount = tagCount,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                )
             }
         }
-        return
     }
+    return
     val collapsedFraction = scrollBehavior.state.collapsedFraction
     val decoration = MaterialShapes.Flower.toShape()
     val decorationColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.14f)
@@ -546,7 +542,7 @@ internal fun TagsList(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 start = 16.dp,
-                end = if (showIndex) 44.dp else 16.dp,
+                end = if (showIndex) 56.dp else 16.dp,
                 top = 8.dp,
                 // room for the extended fab
                 bottom = 104.dp,
@@ -674,7 +670,7 @@ private fun LetterIndex(
     Column(
         modifier = modifier
             .fillMaxHeight()
-            .width(36.dp)
+            .width(48.dp)
             // Clear of the New tag button, the way the rows are.
             .padding(top = 8.dp, bottom = 88.dp)
             .verticalScroll(rememberScrollState()),
@@ -683,21 +679,28 @@ private fun LetterIndex(
     ) {
         letters.forEach { letter ->
             val selected = letter == current
+            val description = stringResource(R.string.tag_index_jump, letter.toString())
             Box(
                 modifier = Modifier
-                    .size(width = 28.dp, height = 20.dp)
-                    .clip(CircleShape)
-                    .background(if (selected) MaterialTheme.colorScheme.secondary else Color.Transparent)
-                    .clickable { onJump(letter) }
-                    .semantics { contentDescription = "Jump to $letter" },
+                    .size(48.dp)
+                    .clickable(role = androidx.compose.ui.semantics.Role.Button) { onJump(letter) }
+                    .semantics { contentDescription = description },
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = letter.toString(),
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = if (selected) MaterialTheme.colorScheme.onSecondary else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Box(
+                    modifier = Modifier
+                        .size(width = 28.dp, height = 20.dp)
+                        .clip(CircleShape)
+                        .background(if (selected) MaterialTheme.colorScheme.secondary else Color.Transparent),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = letter.toString(),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (selected) MaterialTheme.colorScheme.onSecondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }
@@ -728,7 +731,7 @@ private fun TagRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = if (BuildConfig.STANDALONE) 60.dp else 72.dp)
+            .heightIn(min = 60.dp)
             .clip(shape)
             .background(rowColor)
             .then(
@@ -841,8 +844,7 @@ private fun TagsLoadError(modifier: Modifier = Modifier, onRetry: () -> Unit) {
             textAlign = TextAlign.Center,
         )
         Text(
-            text = if (BuildConfig.STANDALONE) "Try loading your tags again."
-            else "The server could not be reached or refused the request.",
+            text = "Try loading your tags again.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -863,7 +865,7 @@ private fun EmptyTags(modifier: Modifier = Modifier) {
     ) {
         Box(
             modifier = Modifier
-                .size(if (BuildConfig.STANDALONE) 48.dp else 96.dp)
+                .size(48.dp)
                 .clip(MaterialShapes.Clover4Leaf.toShape())
                 .background(MaterialTheme.colorScheme.secondaryContainer),
             contentAlignment = Alignment.Center,
@@ -872,7 +874,7 @@ private fun EmptyTags(modifier: Modifier = Modifier) {
                 imageVector = Icons.Outlined.Sell,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier.size(if (BuildConfig.STANDALONE) 24.dp else 36.dp),
+                modifier = Modifier.size(24.dp),
             )
         }
         Text(

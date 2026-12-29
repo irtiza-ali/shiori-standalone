@@ -1,17 +1,22 @@
 package com.desarrollodroide.data.backup
 
 import com.desarrollodroide.model.SERVER_TIMESTAMP
+import com.google.gson.JsonElement
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.jsoup.Jsoup
+import org.jsoup.nodes.DocumentType
 import org.jsoup.nodes.Element
+import org.jsoup.nodes.Node
+import org.jsoup.select.NodeVisitor
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.URI
+import java.util.Locale
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneOffset
@@ -53,6 +58,8 @@ internal object BookmarkFiles {
     internal const val MAX_ARTICLE = 768 * 1024
     internal const val MAX_IMAGE = 512 * 1024
     private const val MAX_BOOKMARKS = 20_000
+    private const val MAX_HTML_MARKUP = 250_000
+    private const val MAX_HTML_DEPTH = 128
     private val payloadName = Regex("(articles|images)/[1-9][0-9]*\\.(html|img)")
 
     fun read(
@@ -84,12 +91,15 @@ internal object BookmarkFiles {
                 }
             } else {
                 val bytes = source.readBounded(MAX_DOCUMENT, checkActive)
-                val text = bytes.toString(Charsets.UTF_8).trimStart('\uFEFF', ' ', '\r', '\n', '\t')
+                val utf16 = count >= 2 && (
+                    signature[0] == 0xff.toByte() && signature[1] == 0xfe.toByte() ||
+                        signature[0] == 0xfe.toByte() && signature[1] == 0xff.toByte()
+                    )
+                val text = bytes.toString(if (utf16) Charsets.UTF_16 else Charsets.UTF_8)
+                    .trimStart('\uFEFF', ' ', '\r', '\n', '\t')
                 when {
                     text.startsWith("{") -> BookmarkFileFormat.JSON to readJson(text) { null }
-                    text.startsWith("<") || signature.take(2).map { it.toInt() and 255 } in
-                        listOf(listOf(255, 254), listOf(254, 255)) ->
-                        BookmarkFileFormat.HTML to readHtml(bytes)
+                    text.startsWith("<") -> BookmarkFileFormat.HTML to readHtml(bytes, checkActive)
                     else -> throw IllegalArgumentException("Choose a bookmark HTML file or a Shiori Standalone backup.")
                 }
             }
@@ -104,23 +114,69 @@ internal object BookmarkFiles {
         }
     }
 
-    private fun readHtml(bytes: ByteArray): PortableLibrary {
-        val document = Jsoup.parse(bytes.inputStream(), null, "")
-        require(document.childNodes().any { it is org.jsoup.nodes.DocumentType &&
-            it.name().equals("netscape-bookmark-file-1", ignoreCase = true) } ||
-            document.selectFirst("dl dt a[href]") != null) { "This is not a browser bookmark file." }
-        val links = document.select("dl a[href]")
-        require(links.size <= MAX_BOOKMARKS) { "Too many bookmarks for one file." }
+    private fun readHtml(bytes: ByteArray, checkActive: () -> Unit): PortableLibrary {
+        // Count markup starts before allocating a DOM. The byte check also covers UTF-16 exports.
+        require(bytes.count { it == '<'.code.toByte() } <= MAX_HTML_MARKUP) {
+            "The bookmark HTML contains too much markup."
+        }
+        checkActive()
+        val document = try {
+            Jsoup.parse(bytes.inputStream(), null, "")
+        } catch (_: StackOverflowError) {
+            throw IllegalArgumentException("The bookmark HTML is nested too deeply.")
+        }
+
+        val links = mutableListOf<Element>()
+        var listDepth = 0
+        var itemDepth = 0
+        var descriptionDepth = 0
+        var hasBookmarkItem = false
+        document.traverse(object : NodeVisitor {
+            override fun head(node: Node, depth: Int) {
+                require(depth <= MAX_HTML_DEPTH) { "The bookmark HTML is nested too deeply." }
+                if (node !is Element) return
+                when (node.normalName()) {
+                    "dl" -> listDepth++
+                    "dt" -> itemDepth++
+                    "dd" -> descriptionDepth++
+                    "a" -> if (listDepth > 0 && descriptionDepth == 0 && node.hasAttr("href")) {
+                        checkActive()
+                        require(links.size < MAX_BOOKMARKS) { "Too many bookmarks for one file." }
+                        links.add(node)
+                        if (itemDepth > 0) hasBookmarkItem = true
+                    }
+                }
+            }
+
+            override fun tail(node: Node, depth: Int) {
+                if (node !is Element) return
+                when (node.normalName()) {
+                    "dl" -> listDepth--
+                    "dt" -> itemDepth--
+                    "dd" -> descriptionDepth--
+                }
+            }
+        })
+        require(hasBookmarkItem || document.childNodes().any {
+            it is DocumentType && it.name().equals("netscape-bookmark-file-1", ignoreCase = true)
+        }) { "This is not a browser bookmark file." }
+
         val bookmarks = links.mapNotNull { link ->
+            checkActive()
             val url = portableUrl(link.attr("href")) ?: return@mapNotNull null
             val folders = link.parents().filter { it.normalName() == "dl" }.mapNotNull { list ->
-                list.previousElementSibling()?.takeIf { it.normalName() in listOf("h3", "dt") }
-                    ?.let { if (it.normalName() == "h3") it else it.children().firstOrNull { child -> child.normalName() == "h3" } }
+                val heading = generateSequence(list.previousElementSibling()) { it.previousElementSibling() }
+                    .firstOrNull { it.normalName() != "p" }
+                when (heading?.normalName()) {
+                    "h3" -> heading
+                    "dt" -> heading.children().firstOrNull { it.normalName() == "h3" }
+                    else -> null
+                }
                     ?.text()?.takeIf(String::isNotBlank)
             }
             val description = sequenceOf(link.nextElementSibling(), link.parent()?.nextElementSibling())
                 .filterNotNull().firstOrNull { it.normalName() == "dd" }
-                ?.ownText().orEmpty()
+                ?.text().orEmpty()
             PortableBookmark(
                 url = url,
                 title = link.text(),
@@ -173,17 +229,18 @@ internal object BookmarkFiles {
     private fun readJson(text: String, payload: (String) -> ByteArray?): PortableLibrary {
         val root = parseObject(text)
         checkVersion(root)
-        val rows = root.getAsJsonArray("bookmarks") ?: throw IllegalArgumentException("Missing bookmarks.")
+        val rows = root.get("bookmarks")?.requireArray("bookmarks")
+            ?: throw IllegalArgumentException("Missing bookmarks.")
         require(rows.size() <= MAX_BOOKMARKS) { "Too many bookmarks for one file." }
         val bookmarks = rows.mapNotNull { element ->
-            val row = element.asJsonObject
+            val row = element.requireObject("bookmark")
             val url = portableUrl(row.string("url"), allowUserInfo = true) ?: return@mapNotNull null
             val article = row.string("article").takeIf(String::isNotEmpty)?.let {
-                require(it.startsWith("articles/"))
+                require(it.startsWith("articles/")) { "Invalid offline article path." }
                 requireNotNull(payload(it)) { "An offline article is missing from this backup." }.toString(Charsets.UTF_8)
             }
             val image = row.string("image").takeIf(String::isNotEmpty)?.let {
-                require(it.startsWith("images/"))
+                require(it.startsWith("images/")) { "Invalid image path." }
                 requireNotNull(payload(it)) { "An image is missing from this backup." }
             }
             PortableBookmark(
@@ -195,22 +252,31 @@ internal object BookmarkFiles {
     }
 
     private fun writeZip(output: OutputStream, library: PortableLibrary) {
+        val metadata = mapOf(
+            "manifest.json" to """{"format":"$FORMAT","version":$VERSION}""".toByteArray(),
+            "bookmarks.json" to documentBytes(writeJson(library, zipped = true)),
+            "tags.json" to documentBytes(jsonStrings(library.tags).toString()),
+            "settings.json" to documentBytes((library.settings ?: JsonObject()).toString()),
+        )
+        val assetsSize = library.bookmarks.sumOf { bookmark ->
+            val articleSize = bookmark.article?.toByteArray()?.size ?: 0
+            val imageSize = bookmark.image?.size ?: 0
+            require(articleSize <= MAX_ARTICLE && imageSize <= MAX_IMAGE) { "A saved article or image exceeds the file size limit." }
+            articleSize.toLong() + imageSize
+        }
+        require(assetsSize + metadata.values.sumOf { it.size.toLong() } <= MAX_ARCHIVE) {
+            "This backup exceeds the file size limit."
+        }
         ZipOutputStream(output).use { zip ->
-            var remaining = MAX_ARCHIVE
-            fun entry(name: String, bytes: ByteArray, limit: Int = MAX_DOCUMENT) {
-                require(bytes.size <= limit && bytes.size <= remaining) { "This backup exceeds the file size limit." }
-                remaining -= bytes.size
+            fun entry(name: String, bytes: ByteArray) {
                 zip.putNextEntry(ZipEntry(name))
                 zip.write(bytes)
                 zip.closeEntry()
             }
-            entry("manifest.json", """{"format":"$FORMAT","version":$VERSION}""".toByteArray())
-            entry("bookmarks.json", documentBytes(writeJson(library, zipped = true)))
-            entry("tags.json", jsonStrings(library.tags).toString().toByteArray())
-            entry("settings.json", (library.settings ?: JsonObject()).toString().toByteArray())
+            metadata.forEach { (name, bytes) -> entry(name, bytes) }
             library.bookmarks.forEachIndexed { index, bookmark ->
-                bookmark.article?.let { entry("articles/${index + 1}.html", it.toByteArray(), MAX_ARTICLE) }
-                bookmark.image?.let { entry("images/${index + 1}.img", it, MAX_IMAGE) }
+                bookmark.article?.let { entry("articles/${index + 1}.html", it.toByteArray()) }
+                bookmark.image?.let { entry("images/${index + 1}.img", it) }
             }
         }
     }
@@ -245,7 +311,7 @@ internal object BookmarkFiles {
             "The ZIP is missing $name."
         }).toString(Charsets.UTF_8)
         checkVersion(parseObject(text("manifest.json")))
-        val tags = JsonParser.parseString(text("tags.json")).asJsonArray.map { it.asString }
+        val tags = parseJson(text("tags.json")).requireArray("tags").map { it.requireString("tag") }
         val settings = parseObject(text("settings.json"))
         val library = readJson(text("bookmarks.json")) { name -> files.remove(name)?.let(::readEntry) }
         // Even entries for links skipped by the importer must be intact.
@@ -263,15 +329,31 @@ internal object BookmarkFiles {
         require(it.size <= MAX_DOCUMENT) { "The bookmark document exceeds the file size limit." }
     }
 
-    private fun parseObject(text: String) = JsonParser.parseString(text).asJsonObject
+    private fun parseObject(text: String) = parseJson(text).requireObject("document")
 
-    private fun fromEpoch(value: String): String = value.toLongOrNull()?.let { seconds ->
-        runCatching { LocalDateTime.ofInstant(Instant.ofEpochSecond(seconds), ZoneOffset.UTC).format(SERVER_TIMESTAMP) }.getOrNull()
-    }.orEmpty()
+    private fun parseJson(text: String): JsonElement = try {
+        JsonParser.parseString(text)
+    } catch (e: com.google.gson.JsonParseException) {
+        throw IllegalArgumentException("The bookmark file contains invalid JSON.", e)
+    }
+
+    private fun fromEpoch(value: String): String {
+        val epoch = value.trim().toLongOrNull() ?: return ""
+        val instant = when (epoch) {
+            in -9_999_999_999_999L..-1_000_000_000_000L,
+            in 1_000_000_000_000L..9_999_999_999_999L -> Instant.ofEpochMilli(epoch)
+            in -62_135_596_800L..253_402_300_799L -> Instant.ofEpochSecond(epoch)
+            else -> return ""
+        }
+        return LocalDateTime.ofInstant(instant, ZoneOffset.UTC).format(SERVER_TIMESTAMP)
+    }
 
     private fun toEpoch(value: String): Long? =
         runCatching { LocalDateTime.parse(value, SERVER_TIMESTAMP).toEpochSecond(ZoneOffset.UTC) }.getOrNull()
 }
+
+internal fun normalizedBookmarkUrl(value: String): String =
+    (portableUrl(value, allowUserInfo = true) ?: value.trim()).substringBefore('#')
 
 internal fun portableUrl(value: String, allowUserInfo: Boolean = false): String? {
     val trimmed = value.trim()
@@ -279,14 +361,40 @@ internal fun portableUrl(value: String, allowUserInfo: Boolean = false): String?
         return url.toString().takeIf { allowUserInfo || (url.username.isEmpty() && url.password.isEmpty()) }
     }
     val ftp = runCatching { URI(trimmed) }.getOrNull()
-    return trimmed.takeIf {
-        ftp?.scheme.equals("ftp", ignoreCase = true) && ftp?.host != null &&
-            (allowUserInfo || ftp.userInfo == null)
+    if (!ftp?.scheme.equals("ftp", ignoreCase = true) || ftp?.host == null ||
+        (!allowUserInfo && ftp.rawUserInfo != null)
+    ) return null
+    return buildString {
+        append("ftp://")
+        ftp.rawUserInfo?.let { append(it).append('@') }
+        append(ftp.host.lowercase(Locale.ROOT))
+        if (ftp.port != -1 && ftp.port != 21) append(':').append(ftp.port)
+        append(ftp.rawPath)
+        ftp.rawQuery?.let { append('?').append(it) }
+        ftp.rawFragment?.let { append('#').append(it) }
     }
 }
 
-internal fun JsonObject.string(key: String) = get(key)?.takeUnless { it.isJsonNull }?.asString.orEmpty()
-private fun JsonObject.strings(key: String) = getAsJsonArray(key)?.map { it.asString }.orEmpty()
+private fun JsonElement.requireObject(field: String): JsonObject {
+    require(isJsonObject) { "Expected a JSON object for $field." }
+    return asJsonObject
+}
+
+private fun JsonElement.requireArray(field: String): JsonArray {
+    require(isJsonArray) { "Expected a JSON array for $field." }
+    return asJsonArray
+}
+
+private fun JsonElement.requireString(field: String): String {
+    require(isJsonPrimitive && asJsonPrimitive.isString) { "Expected text for $field." }
+    return asString
+}
+
+internal fun JsonObject.string(key: String) =
+    get(key)?.takeUnless { it.isJsonNull }?.requireString(key).orEmpty()
+
+private fun JsonObject.strings(key: String) =
+    get(key)?.requireArray(key)?.map { it.requireString(key) }.orEmpty()
 private fun jsonStrings(values: List<String>) = JsonArray().apply { values.forEach { add(it) } }
 
 private fun InputStream.readBounded(limit: Int, checkActive: () -> Unit): ByteArray =

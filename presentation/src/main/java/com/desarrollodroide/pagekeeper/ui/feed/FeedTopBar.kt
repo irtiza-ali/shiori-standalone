@@ -1,6 +1,7 @@
 package com.desarrollodroide.pagekeeper.ui.feed
 
-import com.desarrollodroide.pagekeeper.BuildConfig
+import com.desarrollodroide.pagekeeper.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.FilledTonalIconButton
@@ -115,28 +116,11 @@ fun TopBar(
     scrollBehavior: TopAppBarScrollBehavior? = null,
     showTitle: Boolean = true,
 ) {
-    val collapsedFraction = scrollBehavior?.state?.collapsedFraction ?: 0f
-    val decoration = MaterialShapes.Flower.toShape()
-    val decorationColor = MaterialTheme.colorScheme.tertiaryContainer
-
     Surface(color = MaterialTheme.colorScheme.surface) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .clipToBounds()
-                // A large shape bleeding off the top corner, behind the count. Drawn rather than
-                // laid out, so it takes no space, and it fades as the count collapses.
-                .drawBehind {
-                    if (!showTitle || BuildConfig.STANDALONE) return@drawBehind
-                    val side = DecorationSize.toPx()
-                    val outline = decoration.createOutline(Size(side, side), layoutDirection, this)
-                    translate(
-                        left = size.width - side + DecorationOverhang.toPx(),
-                        top = -side / 2f,
-                    ) {
-                        drawOutline(outline, decorationColor, alpha = 1f - collapsedFraction)
-                    }
-                },
+                .clipToBounds(),
         ) {
             Column(
                 modifier = Modifier
@@ -219,7 +203,7 @@ private fun CollapsingLibraryHero(
     scrollBehavior: TopAppBarScrollBehavior?,
 ) {
     val density = LocalDensity.current
-    val expandedHeightPx = with(density) { (if (BuildConfig.STANDALONE) 48.dp else HeroHeight).toPx() }
+    val expandedHeightPx = with(density) { (48.dp).toPx() }
     val state = scrollBehavior?.state
     if (state != null) {
         SideEffect {
@@ -237,37 +221,35 @@ private fun CollapsingLibraryHero(
             .height(visibleHeight)
             .clipToBounds(),
     ) {
-        if (BuildConfig.STANDALONE) {
-            Row(
-                Modifier.align(Alignment.BottomStart).fillMaxWidth()
-                    .wrapContentHeight(align = Alignment.Bottom, unbounded = true)
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
-                    .graphicsLayer { alpha = 1f - (state?.collapsedFraction ?: 0f) },
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+        Row(
+            Modifier.align(Alignment.BottomStart).fillMaxWidth()
+                .wrapContentHeight(align = Alignment.Bottom, unbounded = true)
+                .padding(horizontal = 16.dp, vertical = 10.dp)
+                .graphicsLayer { alpha = 1f - (state?.collapsedFraction ?: 0f) },
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = when (narrowing.overline) {
+                    "YOUR LIBRARY" -> "Library"
+                    "SEARCH" -> "Search results"
+                    "HIDDEN TAG" -> "Hidden tag"
+                    else -> "Filtered bookmarks"
+                },
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            bookmarkCount?.let {
                 Text(
-                    text = when (narrowing.overline) {
-                        "YOUR LIBRARY" -> "Library"
-                        "SEARCH" -> "Search results"
-                        "HIDDEN TAG" -> "Hidden tag"
-                        else -> "Filtered bookmarks"
-                    },
-                    style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    text = "${NumberFormat.getIntegerInstance().format(it)} ${if (it == 1) "bookmark" else "bookmarks"}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                bookmarkCount?.let {
-                    Text(
-                        text = "${NumberFormat.getIntegerInstance().format(it)} ${if (it == 1) "bookmark" else "bookmarks"}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
             }
-            return@Box
         }
+        return@Box
         Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
@@ -352,7 +334,7 @@ private fun SearchField(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = if (BuildConfig.STANDALONE) 52.dp else 56.dp),
+            .heightIn(min = 52.dp),
         shape = RoundedCornerShape(28.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
@@ -431,7 +413,8 @@ private fun TagFilterButton(
     showOnlyHiddenTag: Boolean,
 ) {
     val active = selectedCount > 0 || showOnlyHiddenTag
-    val corner by animateDpAsState(if (active) 12.dp else 20.dp, label = "filterCorner")
+    val description = stringResource(if (showOnlyHiddenTag) R.string.tag_filter_hidden else R.string.tag_filter)
+    val corner by animateDpAsState(if (active) 12.dp else 24.dp, label = "filterCorner")
     BadgedBox(
         badge = {
             AnimatedVisibility(
@@ -449,10 +432,8 @@ private fun TagFilterButton(
         Surface(
             onClick = onClick,
             modifier = Modifier
-                .size(40.dp)
-                .semantics {
-                    contentDescription = if (showOnlyHiddenTag) "Hidden tags" else "Filter by tag"
-                },
+                .size(48.dp)
+                .semantics { contentDescription = description },
             shape = RoundedCornerShape(corner),
             color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer,
             contentColor = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer,

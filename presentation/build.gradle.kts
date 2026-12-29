@@ -29,33 +29,19 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.desarrollodroide.pagekeeper"
+        applicationId = "org.shiori.standalone"
         minSdk = (findProperty("minSdkVersion") as String).toInt()
         targetSdk = (findProperty("targetSdkVersion") as String).toInt()
-        versionCode = (findProperty("versionCode") as String).toInt()
-        versionName = findProperty("versionName") as String
+        versionCode = providers.gradleProperty("standaloneVersionCode").get().toInt()
+        versionName = "${providers.gradleProperty("versionName").get()}-standalone.${providers.gradleProperty("standaloneRevision").get()}"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        resValue("string", "share_target_name", "Save in Shiori")
-        buildConfigField("boolean", "STANDALONE", "false")
         vectorDrawables {
             useSupportLibrary = true
         }
     }
 
     signingConfigs {
-        create("production") {
-            keyAlias = System.getenv("RELEASE_KEY_ALIAS")
-            keyPassword = System.getenv("RELEASE_KEY_PASSWORD")
-            storeFile = file("${System.getenv("GITHUB_WORKSPACE")}/key_store.jks")
-            storePassword = System.getenv("RELEASE_STORE_PASSWORD")
-        }
-        create("staging") {
-            keyAlias = System.getenv("RELEASE_KEY_ALIAS")
-            keyPassword = System.getenv("RELEASE_KEY_PASSWORD")
-            storeFile = file("${System.getenv("GITHUB_WORKSPACE")}/key_store.jks")
-            storePassword = System.getenv("RELEASE_STORE_PASSWORD")
-        }
         if (hasStandaloneSigning) create("standaloneRelease") {
             storeFile = file(checkNotNull(standaloneSigning["SHIORI_STANDALONE_KEYSTORE"]))
             storePassword = standaloneSigning["SHIORI_STANDALONE_STORE_PASSWORD"]
@@ -66,6 +52,7 @@ android {
 
     buildTypes {
         release {
+            if (hasStandaloneSigning) signingConfig = signingConfigs.getByName("standaloneRelease")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -84,31 +71,6 @@ android {
             matchingFallbacks += listOf("release")
             signingConfig = signingConfigs.getByName("debug")
             isDebuggable = false
-        }
-    }
-
-    flavorDimensions += "version"
-    productFlavors {
-        create("standalone") {
-            dimension = "version"
-            applicationId = "org.shiori.standalone"
-            versionCode = (findProperty("versionCode") as String).toInt() + 22
-            versionNameSuffix = "-standalone.23"
-            if (hasStandaloneSigning) signingConfig = signingConfigs.getByName("standaloneRelease")
-            buildConfigField("boolean", "STANDALONE", "true")
-            resValue("string", "app_name", "Shiori Standalone")
-            resValue("string", "share_target_name", "Save in Shiori Standalone")
-        }
-        create("production") {
-            dimension = "version"
-            signingConfig = signingConfigs.getByName("production")
-        }
-        create("staging") {
-            dimension = "version"
-            applicationId = "com.desarrollodroide.pagekeeper.staging"
-            signingConfig = signingConfigs.getByName("staging")
-            versionNameSuffix = "-staging"
-            resValue("string", "app_name", "Shiori-dev")
         }
     }
 
@@ -150,9 +112,7 @@ androidComponents {
 dependencies {
 
     implementation(project(":data"))
-    implementation(project(":domain"))
     implementation(project(":model"))
-    implementation(project(":network"))
     implementation(project(":common"))
 
     implementation (libs.androidx.core)
@@ -173,11 +133,11 @@ dependencies {
     androidTestImplementation (libs.androidx.test.core)
     androidTestImplementation (libs.androidx.test.runner)
     // Stands in for a Shiori server so the image pipeline's cache behaviour can be observed.
-    androidTestImplementation (libs.okhttp3.mockwebserver)
     androidTestImplementation (libs.kotlin.coroutines.test)
     // ui-test-manifest supplies the empty ComponentActivity that createComposeRule() launches;
     // without it the tests fail with ActivityNotFoundException.
     debugImplementation (libs.compose.ui.test.manifest)
+    debugImplementation(libs.compose.ui.tooling)
     implementation (libs.bundles.compose)
 
     implementation(libs.gson)
@@ -185,10 +145,8 @@ dependencies {
 
     implementation (libs.koin.androidx.compose)
     implementation (libs.coil.compose)
-    implementation (libs.coil.network.okhttp)
     // Coil's own cache strategy ignores HTTP caching headers entirely: without this the disk
     // cache is served blind and no conditional request is ever made.
-    implementation (libs.coil.network.cache.control)
 
     // Testing libraries
     testImplementation(libs.junit.jupiter) // JUnit Jupiter for unit testing with JUnit 5.

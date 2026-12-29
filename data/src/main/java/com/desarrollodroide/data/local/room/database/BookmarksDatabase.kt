@@ -5,13 +5,11 @@ import android.util.Log
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
-import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.desarrollodroide.data.BuildConfig
 import com.desarrollodroide.data.local.room.dao.BookmarksDao
 import com.desarrollodroide.data.local.room.entity.BookmarkEntity
-import com.desarrollodroide.data.local.room.converters.TagsConverter
 import com.desarrollodroide.data.local.room.dao.BookmarkHtmlDao
 import com.desarrollodroide.data.local.room.dao.TagDao
 import com.desarrollodroide.data.local.room.entity.BookmarkHtmlEntity
@@ -21,9 +19,8 @@ import java.util.concurrent.Executors
 
 @Database(
     entities = [BookmarkEntity::class, TagEntity::class, BookmarkHtmlEntity::class, BookmarkTagCrossRef::class],
-    version = 10
+    version = 11
 )
-@TypeConverters(TagsConverter::class)
 abstract class BookmarksDatabase : RoomDatabase() {
 
     abstract fun bookmarksDao(): BookmarksDao
@@ -108,6 +105,8 @@ abstract class BookmarksDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_10_11 = migration10To11
+
         fun create(context: Context): BookmarksDatabase {
             return Room.databaseBuilder(
                 context,
@@ -123,21 +122,21 @@ abstract class BookmarksDatabase : RoomDatabase() {
                     MIGRATION_7_8,
                     MIGRATION_8_9,
                     MIGRATION_9_10,
+                    MIGRATION_10_11,
                 )
                 .logQueriesIf(BuildConfig.DEBUG)
                 .build()
         }
 
         /**
-         * Logs every query with its values: every bookmark's URL, title, excerpt and readable
-         * HTML ends up in logcat. Debug builds only.
+         * Logs SQL statements in debug builds. Bind values may contain user data or article HTML.
          */
         internal fun <T : RoomDatabase> RoomDatabase.Builder<T>.logQueriesIf(
             enabled: Boolean,
         ): RoomDatabase.Builder<T> =
             if (enabled) {
-                setQueryCallback({ sqlQuery, bindArgs ->
-                    Log.d("SQL Query", "SQL Query: $sqlQuery SQL Args: $bindArgs")
+                setQueryCallback({ sqlQuery, _ ->
+                    Log.d("SQL Query", sqlQuery)
                 }, Executors.newSingleThreadExecutor())
             } else {
                 this

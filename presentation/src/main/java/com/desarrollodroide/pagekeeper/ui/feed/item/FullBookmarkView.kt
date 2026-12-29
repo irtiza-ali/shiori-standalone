@@ -1,6 +1,6 @@
 package com.desarrollodroide.pagekeeper.ui.feed.item
 
-import com.desarrollodroide.pagekeeper.BuildConfig
+import androidx.compose.foundation.layout.sizeIn
 import com.desarrollodroide.pagekeeper.extensions.asLocalBookmarkDate
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -20,9 +20,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -30,36 +32,31 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import com.desarrollodroide.data.extensions.removeTrailingSlash
 import com.desarrollodroide.pagekeeper.extensions.isRTLText
 import com.desarrollodroide.pagekeeper.ui.components.LocalFeedInListPane
 
 @Composable
 fun FullBookmarkView(
     getBookmark: GetBookmark,
-    serverURL: String,
-    token: String,
     actions: BookmarkActions,
-    isRefreshing: Boolean = false,
-    hasSettledEmpty: Boolean = false,
 ) {
     // Read on every recomposition, not remembered. The feed keys a card on id and modified, and
     // Check brings back the scraped copy under the same id and the same modified (Shiori does not
     // touch it when it scrapes), so the card is recomposed rather than recreated. A remembered
     // derivedStateOf held the first bookmark it saw: Room had the title, the card kept the url.
     val bookmark = getBookmark()
-    val isRtl = bookmark.title.isRTLText() || bookmark.excerpt.isRTLText()
-    val imageUrl = "${serverURL.removeTrailingSlash()}${bookmark.imageURL}"
+    val isRtl = remember(bookmark.title, bookmark.excerpt) {
+        bookmark.title.isRTLText() || bookmark.excerpt.isRTLText()
+    }
+    val locale = LocalLocale.current.platformLocale
+    val zone = java.time.ZoneId.systemDefault()
+    val date = remember(bookmark.modified, zone, locale) { bookmark.modified.asLocalBookmarkDate(zone, locale) }
+    val imageUrl = bookmark.imageURL
 
     Column {
         // hasSettledEmpty: the server has already been asked and had nothing. Saying it is
         // still being fetched after that would be the aaaa.pd banner all over again.
-        if (!BuildConfig.STANDALONE && bookmark.isPendingServerProcessing && !hasSettledEmpty) {
-            PendingSyncBanner(
-                onRefresh = { actions.onClickRefresh(getBookmark) },
-                isRefreshing = isRefreshing,
-            )
-        }
+
         // A fixed height rather than an aspect ratio. Variable height heroes made the feed jump
         // around as each image resolved, and heightIn + aspectRatio only looked like a fix: past
         // about 430dp of card width the two cannot both be satisfied and the title rendered on top
@@ -68,7 +65,7 @@ fun FullBookmarkView(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(8.dp)
-                .height(if (BuildConfig.STANDALONE) 128.dp else HeroImageHeight)
+                .height(128.dp)
                 .clip(MaterialTheme.shapes.large),
         ) {
             if (bookmark.imageURL.isEmpty()) {
@@ -81,15 +78,14 @@ fun FullBookmarkView(
             } else {
                 BookmarkImageView(
                     imageUrl = imageUrl,
-                    token = token,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,
                     loadAsThumbnail = false
                 )
             }
-            if (bookmark.hasArchive || (BuildConfig.STANDALONE && bookmark.hasContent)) {
+            if (bookmark.hasContent) {
                 ArchivedBadge(
-                    label = if (BuildConfig.STANDALONE) "Offline copy" else "Archived",
+                    label = "Offline copy",
                     onClick = actions.onManageOfflineArticle,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
@@ -104,7 +100,7 @@ fun FullBookmarkView(
             // Where it is from and when, above the title: it is what tells two similar titles
             // apart, and the date no longer needs a line of its own under the excerpt.
             Text(
-                text = bookmarkMeta(bookmark.url, bookmark.modified.asLocalBookmarkDate()),
+                text = bookmarkMeta(bookmark.url, date),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -156,25 +152,28 @@ fun FullBookmarkView(
 /** "Archived", over the cover, when the server keeps an offline copy of the page. */
 @Composable
 private fun ArchivedBadge(label: String, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
-    Surface(
-        modifier = modifier,
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.primary,
-        contentColor = MaterialTheme.colorScheme.onPrimary,
-    ) {
-        Row(
-            modifier = Modifier
-                .then(if (onClick == null) Modifier else Modifier.clickable(role = Role.Button, onClick = onClick))
-                .padding(start = 8.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+    val target = if (onClick == null) modifier else modifier
+        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+        .clickable(role = Role.Button, onClick = onClick)
+    Box(modifier = target, contentAlignment = Alignment.Center) {
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
         ) {
-            Icon(
-                imageVector = Icons.Outlined.Archive,
-                contentDescription = null,
-                modifier = Modifier.size(14.dp),
-            )
-            Text(text = label, style = MaterialTheme.typography.labelMedium)
+            Row(
+                modifier = Modifier
+                    .padding(start = 8.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Archive,
+                    contentDescription = null,
+                    modifier = Modifier.size(14.dp),
+                )
+                Text(text = label, style = MaterialTheme.typography.labelMedium)
+            }
         }
     }
 }

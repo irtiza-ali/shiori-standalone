@@ -1,5 +1,7 @@
 package com.desarrollodroide.pagekeeper.ui.settings
 
+import android.os.Build
+import com.desarrollodroide.data.local.preferences.ReaderFontSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -33,32 +35,34 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.desarrollodroide.data.helpers.ThemeMode
-import com.desarrollodroide.pagekeeper.BuildConfig
-import kotlinx.coroutines.flow.MutableStateFlow
+import androidx.compose.runtime.State
 
 @Composable
 fun VisualSection(
-    themeMode: MutableStateFlow<ThemeMode>,
-    dynamicColors: MutableStateFlow<Boolean>,
+    themeMode: State<ThemeMode>,
+    dynamicColors: State<Boolean>,
+    onThemeChange: (ThemeMode) -> Unit,
+    onDynamicColorsChange: (Boolean) -> Unit,
+    readerFontSize: ReaderFontSize?,
+    onReaderFontSizeChange: (ReaderFontSize) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     SettingsGroup(title = "Visual", modifier = modifier, accent = SettingsAccents.visual) {
         ThemeOption(
-            item = Item("Theme", Icons.Filled.Palette, onClick = {}),
-            initialThemeMode = themeMode
+            initialThemeMode = themeMode,
+            onThemeChange = onThemeChange
         )
-        val dynamicColorItem = Item(
-            title = "Use dynamic colors",
-            icon = Icons.Filled.FormatColorFill,
-            switchState = dynamicColors
-        )
-        SwitchOption(
-            item = dynamicColorItem,
-            switchState = dynamicColors
-        )
-        if (BuildConfig.STANDALONE) ReaderFontSizeOption()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val enabled by dynamicColors
+            SwitchOption(
+                title = "Use dynamic colors",
+                icon = Icons.Filled.FormatColorFill,
+                checked = enabled,
+                onCheckedChange = onDynamicColorsChange,
+            )
+        }
+        ReaderFontSizeOption(readerFontSize, onReaderFontSizeChange)
     }
 }
 
@@ -78,11 +82,11 @@ private val ThemeChoices = listOf(
  */
 @Composable
 fun ThemeOption(
-    item: Item,
-    initialThemeMode: MutableStateFlow<ThemeMode>,
+    initialThemeMode: State<ThemeMode>,
+    onThemeChange: (ThemeMode) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val themeMode by initialThemeMode.collectAsStateWithLifecycle()
+    val themeMode by initialThemeMode
     val scheme = MaterialTheme.colorScheme
 
     Column(
@@ -97,9 +101,9 @@ fun ThemeOption(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            SettingsIconChip(item.icon)
+            SettingsIconChip(Icons.Filled.Palette)
             Text(
-                text = item.title,
+                text = "Theme",
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = FontWeight.SemiBold,
                 color = scheme.onSurface,
@@ -121,10 +125,7 @@ fun ThemeOption(
                 }
                 Surface(
                     selected = selected,
-                    onClick = {
-                        initialThemeMode.value = choice.mode
-                        item.onClick()
-                    },
+                    onClick = { onThemeChange(choice.mode) },
                     modifier = Modifier
                         .weight(1f)
                         .height(44.dp)

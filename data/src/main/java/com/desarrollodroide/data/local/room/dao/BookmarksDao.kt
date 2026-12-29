@@ -7,34 +7,57 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
+import androidx.room.Upsert
+import com.desarrollodroide.data.local.room.entity.BookmarkWithTags
 import com.desarrollodroide.data.local.room.entity.BookmarkEntity
 import com.desarrollodroide.data.local.room.entity.BookmarkTagCrossRef
 import kotlinx.coroutines.flow.Flow
 
-/**
- * Temporary ids are epoch seconds (AddBookmarkUseCase), far above any sequential server id; the
- * same threshold as Bookmark.isTemporaryId.
- */
-private const val MAX_SERVER_BOOKMARK_ID = 1_000_000
-
 /** Below the 999 variables SQLite allows in one statement up to Android 11. */
-private const val MAX_IDS_PER_STATEMENT = 900
+internal const val MAX_IDS_PER_STATEMENT = 900
+
+private const val BOOKMARK_FILTER = """
+        WHERE (:searchText = ''
+            OR instr(lower(title), lower(:searchText)) > 0
+            OR instr(lower(excerpt), lower(:searchText)) > 0
+            OR instr(lower(url), lower(:searchText)) > 0)
+        AND CASE
+            WHEN :onlyHiddenTag THEN EXISTS (
+                SELECT 1 FROM bookmark_tag_cross_ref
+                WHERE bookmark_tag_cross_ref.bookmarkId = bookmarks.id
+                AND bookmark_tag_cross_ref.tagId = :hiddenTagId)
+            WHEN :filterByTags THEN EXISTS (
+                SELECT 1 FROM bookmark_tag_cross_ref
+                WHERE bookmark_tag_cross_ref.bookmarkId = bookmarks.id
+                AND bookmark_tag_cross_ref.tagId IN (:tagIds))
+            WHEN :hiddenTagId IS NULL THEN 1
+            ELSE NOT EXISTS (
+                SELECT 1 FROM bookmark_tag_cross_ref
+                WHERE bookmark_tag_cross_ref.bookmarkId = bookmarks.id
+                AND bookmark_tag_cross_ref.tagId = :hiddenTagId)
+        END
+"""
 
 @Dao
 interface BookmarksDao {
 
-  @Query("SELECT COALESCE(MAX(id), 0) FROM bookmarks")
-  suspend fun maxBookmarkId(): Int
+  @Query("SELECT COALESCE(MAX(id), 0) FROM bookmarks WHERE id > 0")
+  suspend fun maxLocalBookmarkId(): Int
 
-  @Query("""
-    SELECT EXISTS(SELECT 1 FROM bookmarks WHERE id != :exceptId AND (
-      url = :url OR substr(url, 1, instr(url || '#', '#') - 1) = :url
-    ))
-  """)
+  @Query("SELECT EXISTS(SELECT 1 FROM bookmarks WHERE image_url = :url)")
+  suspend fun referencesImage(url: String): Boolean
+
+  @Query("SELECT DISTINCT image_url FROM bookmarks WHERE image_url LIKE 'file:%'")
+  suspend fun localImageUrls(): List<String>
+
+  @Query("SELECT DISTINCT image_url FROM bookmarks WHERE image_url LIKE 'file:%' ORDER BY image_url")
+  fun observeLocalImageUrls(): Flow<List<String>>
+
+  @Query("UPDATE bookmarks SET image_url = :replacement WHERE image_url = :old")
+  suspend fun replaceImageUrl(old: String, replacement: String)
+
+  @Query("SELECT EXISTS(SELECT 1 FROM bookmarks WHERE normalized_url = :url AND id != :exceptId)")
   suspend fun containsUrl(url: String, exceptId: Int): Boolean
-
-  @Query("SELECT * FROM bookmarks WHERE id = :id")
-  fun observeBookmark(id: Int): Flow<BookmarkEntity?>
 
   @Query("UPDATE bookmarks SET articleRequestKey = :key WHERE id = :id AND url = :url")
   suspend fun setArticleRequest(id: Int, url: String, key: String): Int
@@ -63,6 +86,12 @@ interface BookmarksDao {
   """)
   suspend fun applyWebsiteMetadata(id: Int, key: String, title: String?, excerpt: String?, image: String?): Int
 
+  @Transaction
+  suspend fun replaceWebsiteMetadata(id: Int, key: String, title: String?, excerpt: String?, image: String?): String? {
+    val previous = getBookmarkById(id)?.takeIf { it.metadataKey == key } ?: return null
+    return previous.imageURL.takeIf { applyWebsiteMetadata(id, key, title, excerpt, image) == 1 }
+  }
+
 
   // Basic CRUD operations
 
@@ -77,7 +106,7 @@ interface BookmarksDao {
    * Inserts a list of bookmarks into the database, replacing any existing entries with the same IDs.
    * @param bookmarks The list of BookmarkEntity objects to insert.
    */
-  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  @Upsert
   suspend fun insertAll(bookmarks: List<BookmarkEntity>)
 
   /**
@@ -94,41 +123,8 @@ interface BookmarksDao {
   @Query("DELETE FROM bookmarks WHERE id = :bookmarkId")
   suspend fun deleteBookmarkById(bookmarkId: Int): Int
 
-  /**
-   * How many bookmarks the feed is showing, as it changes. The library's header shows it.
-   *
-   * Paging has no total, so this repeats the feed's rules in one query: the search and the tag
-   * filter of the paging queries below, plus the hidden tag rule GetLocalPagingBookmarksUseCase
-   * applies on top of them. Change one and the other has to follow, or the header and the list
-   * disagree.
-   *
-   * - [onlyHiddenTag]: only bookmarks carrying the hidden tag (none if there is no hidden tag).
-   * - [filterByTags]: bookmarks carrying any of [tagIds]. The hidden tag is not excluded here,
-   *   the same as in the feed.
-   * - neither: everything except bookmarks carrying the hidden tag.
-   */
-  @Query("""
-        SELECT COUNT(*) FROM bookmarks
-        WHERE (:searchText = ''
-            OR title LIKE '%' || :searchText || '%'
-            OR excerpt LIKE '%' || :searchText || '%'
-            OR url LIKE '%' || :searchText || '%')
-        AND CASE
-            WHEN :onlyHiddenTag THEN EXISTS (
-                SELECT 1 FROM bookmark_tag_cross_ref
-                WHERE bookmark_tag_cross_ref.bookmarkId = bookmarks.id
-                AND bookmark_tag_cross_ref.tagId = :hiddenTagId)
-            WHEN :filterByTags THEN EXISTS (
-                SELECT 1 FROM bookmark_tag_cross_ref
-                WHERE bookmark_tag_cross_ref.bookmarkId = bookmarks.id
-                AND bookmark_tag_cross_ref.tagId IN (:tagIds))
-            WHEN :hiddenTagId IS NULL THEN 1
-            ELSE NOT EXISTS (
-                SELECT 1 FROM bookmark_tag_cross_ref
-                WHERE bookmark_tag_cross_ref.bookmarkId = bookmarks.id
-                AND bookmark_tag_cross_ref.tagId = :hiddenTagId)
-        END
-    """)
+  // Keep the header count and paged results on the same SQL predicate.
+  @Query("SELECT COUNT(*) FROM bookmarks " + BOOKMARK_FILTER)
   fun countShown(
     searchText: String,
     tagIds: List<Int>,
@@ -137,206 +133,68 @@ interface BookmarksDao {
     hiddenTagId: Int?,
   ): Flow<Int>
 
+  @Transaction
+  @Query("SELECT * FROM bookmarks " + BOOKMARK_FILTER + " ORDER BY id DESC")
+  fun getFilteredPagingBookmarks(
+    searchText: String,
+    tagIds: List<Int>,
+    filterByTags: Boolean,
+    onlyHiddenTag: Boolean,
+    hiddenTagId: Int?,
+  ): PagingSource<Int, BookmarkWithTags>
+
   // Paging operations
 
-  /**
-   * Retrieves bookmarks for paging, filtered by search text and tags.
-   * @param searchText The text to search for in the title, excerpt or url.
-   * @param tagIds The list of tag IDs to filter by.
-   * @return A PagingSource of BookmarkEntity objects.
-   */
-  @Query("""
-        SELECT * FROM bookmarks
-        WHERE (:searchText = ''
-            OR title LIKE '%' || :searchText || '%'
-            OR excerpt LIKE '%' || :searchText || '%'
-            OR url LIKE '%' || :searchText || '%')
-        AND EXISTS (
-            SELECT 1 FROM bookmark_tag_cross_ref 
-            WHERE bookmark_tag_cross_ref.bookmarkId = bookmarks.id
-            AND bookmark_tag_cross_ref.tagId IN (:tagIds)
-        )
-        ORDER BY id DESC
-    """)
-  fun getPagingBookmarks(
-    searchText: String,
-    tagIds: List<Int>
-  ): PagingSource<Int, BookmarkEntity>
-
-  /**
-   * Retrieves bookmarks for paging, filtered by search text without considering tags.
-   *
-   * Matches the title, the excerpt and the url. Title alone was too narrow to be useful now that
-   * this backs the feed's own field: the web searches the content as well, which is not stored
-   * locally, so the url is the closest stand-in the cache has.
-   *
-   * @param searchText The text to search for in the title, excerpt or url.
-   * @return A PagingSource of BookmarkEntity objects.
-   */
-  @Query("""
-        SELECT * FROM bookmarks
-        WHERE title LIKE '%' || :searchText || '%'
-           OR excerpt LIKE '%' || :searchText || '%'
-           OR url LIKE '%' || :searchText || '%'
-        ORDER BY id DESC
-    """)
-  fun getPagingBookmarksWithoutTags(searchText: String): PagingSource<Int, BookmarkEntity>
-
-  /**
-   * Retrieves bookmarks for paging, filtered by tags.
-   * @param tagIds The list of tag IDs to filter by.
-   * @return A PagingSource of BookmarkEntity objects.
-   */
-  @Query("""
-        SELECT * FROM bookmarks
-        WHERE EXISTS (
-            SELECT 1 FROM bookmark_tag_cross_ref 
-            WHERE bookmark_tag_cross_ref.bookmarkId = bookmarks.id
-            AND bookmark_tag_cross_ref.tagId IN (:tagIds)
-        )
-        ORDER BY id DESC
-    """)
-  fun getPagingBookmarksByTags(tagIds: List<Int>): PagingSource<Int, BookmarkEntity>
-
-  /**
-   * Retrieves all bookmarks for paging without any filters.
-   * @return A PagingSource of BookmarkEntity objects.
-   */
-  @Query("""
-        SELECT * FROM bookmarks
-        ORDER BY id DESC
-    """)
-  fun getAllPagingBookmarks(): PagingSource<Int, BookmarkEntity>
-
-  // Tag-related operations
-
-  /**
-   * Inserts bookmark-tag cross references into the database.
-   * @param crossRefs The list of BookmarkTagCrossRef objects to insert.
-   */
-  @Insert(onConflict = OnConflictStrategy.REPLACE)
-  suspend fun insertBookmarkTagCrossRefs(crossRefs: List<BookmarkTagCrossRef>)
-
-  /**
-   * Clears all bookmark-tag cross references from the database.
-   */
-  @Query("DELETE FROM bookmark_tag_cross_ref")
-  suspend fun clearBookmarkTagCrossRefs()
-
-  /**
-   * Removes cached bookmarks the server no longer returned, after a full sync has upserted
-   * everything it did return. Together with [insertPageWithTags] this replaces the old
-   * delete-everything-then-insert approach, which lost the whole cache if a sync failed part way.
-   *
-   * Rows under a temporary id are left alone. They are bookmarks whose create has not reached the
-   * server yet, so no server listing can contain them; pruning them deleted the bookmark before its
-   * create job ran, and the job then reported success over a row that no longer existed.
-   *
-   * The ids to keep are compared here rather than in the statement. As `NOT IN (:keepIds)` each
-   * one was a variable, and a library larger than SQLite's limit failed every sync at this point.
-   */
   @Transaction
-  suspend fun deleteBookmarksNotIn(keepIds: List<Int>) {
-    val keep = keepIds.toHashSet()
-    getServerBookmarkIds()
-      .filterNot { it in keep }
-      .chunked(MAX_IDS_PER_STATEMENT)
-      .forEach { deleteBookmarksByIds(it) }
-  }
+  @Query("SELECT * FROM bookmarks")
+  fun getAllWithTags(): Flow<List<BookmarkWithTags>>
 
-  /** Every stored id the server gave, so none of the temporary ones. */
-  @Query("SELECT id FROM bookmarks WHERE id <= $MAX_SERVER_BOOKMARK_ID")
-  suspend fun getServerBookmarkIds(): List<Int>
+  @Query("SELECT * FROM bookmarks WHERE id = :id")
+  fun observeBookmark(id: Int): Flow<BookmarkEntity?>
 
-  /** At most [MAX_IDS_PER_STATEMENT] at a time: each id is a variable of the statement. */
-  @Query("DELETE FROM bookmarks WHERE id IN (:ids)")
-  suspend fun deleteBookmarksByIds(ids: List<Int>)
-
-  /**
-   * Appends a page of bookmarks and their tag cross references in one transaction.
-   *
-   * It keeps what is already cached instead of clearing it, which is what a second or later page
-   * needs.
-   *
-   * Also how a single bookmark is stored. The row alone is not enough: the tag filter reads the
-   * cross references, so a bookmark without them is missing under its own tags.
-   */
   @Transaction
-  suspend fun insertPageWithTags(bookmarks: List<BookmarkEntity>) {
-    insertAll(bookmarks)
-    bookmarks.forEach { bookmark ->
-      // The server decides what tags a bookmark has, so its cross references are replaced rather
-      // than added to. Only inserting meant a tag removed on the server stayed attached locally for
-      // ever: it survived a full pull to refresh and there was no way to get rid of it from the app.
-      deleteBookmarkTagCrossRefs(bookmark.id)
-      if (bookmark.tags.isNotEmpty()) {
-        insertBookmarkTagCrossRefs(
-          bookmark.tags.map { tag -> BookmarkTagCrossRef(bookmarkId = bookmark.id, tagId = tag.id) }
-        )
-      }
-    }
-  }
+  @Query("SELECT * FROM bookmarks WHERE id = :id")
+  fun observeBookmarkWithTags(id: Int): Flow<BookmarkWithTags?>
 
-  /**
-   * Drops cross references pointing at bookmarks that are no longer stored.
-   *
-   * [deleteBookmarksNotIn] removes the bookmark rows but nothing cascades to this table, so rows
-   * for deleted bookmarks piled up and kept their tags looking used.
-   */
-  @Query("DELETE FROM bookmark_tag_cross_ref WHERE bookmarkId NOT IN (SELECT id FROM bookmarks)")
-  suspend fun deleteOrphanedTagCrossRefs()
+  @Transaction
+  @Query("SELECT * FROM bookmarks WHERE id = :id")
+  suspend fun getBookmarkWithTags(id: Int): BookmarkWithTags?
 
-  /**
-   * Updates an existing bookmark in the local database.
-   *
-   * This method uses Room's @Update annotation, which generates the necessary SQL
-   * to update the bookmark based on its primary key. If the bookmark doesn't exist
-   * in the database, no action will be taken.
-   *
-   * @param bookmark The BookmarkEntity to be updated in the database.
-   *                 It must have a valid ID that matches an existing entry.
-   */
-  @Update
-  suspend fun updateBookmark(bookmark: BookmarkEntity)
+  @Transaction
+  @Query("SELECT * FROM bookmarks WHERE id IN (:ids)")
+  suspend fun getBookmarksWithTags(ids: List<Int>): List<BookmarkWithTags>
 
-  /**
-   * Retrieves a bookmark by its ID.
-   * This can be useful to determine if a bookmark already exists in the database
-   * and if its version is outdated.
-   *
-   * @param bookmarkId The ID of the bookmark to retrieve.
-   * @return The BookmarkEntity if found, or null otherwise.
-   */
   @Query("SELECT * FROM bookmarks WHERE id = :bookmarkId")
   suspend fun getBookmarkById(bookmarkId: Int): BookmarkEntity?
 
-  /**
-   * Updates an existing bookmark in the local database, including its associated tags.
-   *
-   * This method performs the following steps in a single transaction:
-   * 1. Updates the bookmark entity
-   * 2. Deletes all existing tag associations for the bookmark
-   * 3. Inserts new tag associations for the bookmark
-   *
-   * @param bookmark The BookmarkEntity to be updated in the database.
-   *                 It must have a valid ID that matches an existing entry.
-   */
+  @Query("SELECT * FROM bookmarks WHERE id IN (:ids)")
+  suspend fun getBookmarksByIds(ids: List<Int>): List<BookmarkEntity>
+
+  @Query("DELETE FROM bookmarks WHERE id IN (:ids)")
+  suspend fun deleteBookmarksByIds(ids: List<Int>)
+
+  @Insert(onConflict = OnConflictStrategy.IGNORE)
+  suspend fun insertBookmarkTagCrossRefs(crossRefs: List<BookmarkTagCrossRef>)
+
+  @Query("DELETE FROM bookmark_tag_cross_ref WHERE bookmarkId IN (:ids)")
+  suspend fun deleteTagCrossRefsForBookmarks(ids: List<Int>)
+
+  @Update
+  suspend fun updateBookmark(bookmark: BookmarkEntity)
+
   @Transaction
-  suspend fun updateBookmarkWithTags(bookmark: BookmarkEntity) {
-    updateBookmark(bookmark)
-    deleteBookmarkTagCrossRefs(bookmark.id)
-    val newCrossRefs = bookmark.tags.map { tag ->
-      BookmarkTagCrossRef(bookmarkId = bookmark.id, tagId = tag.id)
+  suspend fun insertPageWithTags(rows: List<BookmarkWithTags>) {
+    rows.associateBy { it.bookmark.id }.values.chunked(MAX_IDS_PER_STATEMENT).forEach { batch ->
+      insertAll(batch.map { it.bookmark })
+      deleteTagCrossRefsForBookmarks(batch.map { it.bookmark.id })
+      insertBookmarkTagCrossRefs(batch.flatMap { row -> row.tags.map { BookmarkTagCrossRef(row.bookmark.id, it.id) } })
     }
-    insertBookmarkTagCrossRefs(newCrossRefs)
   }
 
-  /**
-   * Deletes all bookmark-tag cross references associated with a bookmark.
-   *
-   * @param bookmarkId The ID of the bookmark to delete associated tags for.
-   */
-  @Query("DELETE FROM bookmark_tag_cross_ref WHERE bookmarkId = :bookmarkId")
-  suspend fun deleteBookmarkTagCrossRefs(bookmarkId: Int)
-
+  @Transaction
+  suspend fun updateBookmarkWithTags(bookmark: BookmarkEntity, tagIds: List<Int>) {
+    updateBookmark(bookmark)
+    deleteTagCrossRefsForBookmarks(listOf(bookmark.id))
+    insertBookmarkTagCrossRefs(tagIds.map { BookmarkTagCrossRef(bookmark.id, it) })
+  }
 }

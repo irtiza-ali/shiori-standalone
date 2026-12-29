@@ -1,6 +1,5 @@
 package com.desarrollodroide.pagekeeper.ui.feed.item
 
-import com.desarrollodroide.pagekeeper.BuildConfig
 import androidx.compose.material3.MenuDefaults
 import com.desarrollodroide.pagekeeper.extensions.asLocalBookmarkDate
 import androidx.compose.foundation.layout.Arrangement
@@ -14,6 +13,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.Archive
+import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
@@ -30,6 +30,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -38,8 +39,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import com.desarrollodroide.data.extensions.isTimestampId
-import com.desarrollodroide.data.extensions.removeTrailingSlash
 import com.desarrollodroide.pagekeeper.R
 import com.desarrollodroide.pagekeeper.extensions.isRTLText
 
@@ -51,25 +50,21 @@ private val ThumbnailShape = RoundedCornerShape(20.dp)
 @Composable
 fun SmallBookmarkView(
     getBookmark: GetBookmark,
-    serverURL: String,
-    token: String,
     actions: BookmarkActions,
-    isRefreshing: Boolean = false,
-    hasSettledEmpty: Boolean = false,
 ) {
     // Read on every recomposition, not remembered; see FullBookmarkView.
     val bookmark = getBookmark()
-    val imageUrl = "${serverURL.removeTrailingSlash()}${bookmark.imageURL}"
-    val isRtl = bookmark.title.isRTLText() || bookmark.excerpt.isRTLText()
+    val imageUrl = bookmark.imageURL
+    val isRtl = remember(bookmark.title, bookmark.excerpt) {
+        bookmark.title.isRTLText() || bookmark.excerpt.isRTLText()
+    }
+    val locale = LocalLocale.current.platformLocale
+    val zone = java.time.ZoneId.systemDefault()
+    val date = remember(bookmark.modified, zone, locale) { bookmark.modified.asLocalBookmarkDate(zone, locale) }
 
     Column {
         // The same rule as the full card: once asked, and the server had nothing, it is not pending.
-        if (!BuildConfig.STANDALONE && bookmark.isPendingServerProcessing && !hasSettledEmpty) {
-            PendingSyncBanner(
-                onRefresh = { actions.onClickRefresh(getBookmark) },
-                isRefreshing = isRefreshing,
-            )
-        }
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -81,7 +76,6 @@ fun SmallBookmarkView(
             if (bookmark.imageURL.isNotEmpty()) {
                 BookmarkImageView(
                     imageUrl = imageUrl,
-                    token = token,
                     modifier = Modifier
                         .size(ThumbnailSize)
                         .clip(ThumbnailShape),
@@ -108,7 +102,7 @@ fun SmallBookmarkView(
                     )
                     Text(
                         // The site, and the server's UTC time as a date in the device's zone.
-                        text = bookmarkMeta(bookmark.url, bookmark.modified.asLocalBookmarkDate()),
+                        text = bookmarkMeta(bookmark.url, date),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -119,8 +113,7 @@ fun SmallBookmarkView(
             BookmarkOverflowMenu(
                 getBookmark = getBookmark,
                 actions = actions,
-                hasEbook = !BuildConfig.STANDALONE && bookmark.hasEbook,
-                onClickSync = actions.onClickSync.takeUnless { !BuildConfig.STANDALONE && bookmark.id.isTimestampId() },
+                onFetchDetails = actions.onFetchDetails,
             )
         }
     }
@@ -130,8 +123,7 @@ fun SmallBookmarkView(
 private fun BookmarkOverflowMenu(
     getBookmark: GetBookmark,
     actions: BookmarkActions,
-    hasEbook: Boolean,
-    onClickSync: ((GetBookmark) -> Unit)?,
+    onFetchDetails: ((GetBookmark) -> Unit)?,
 ) {
     val expanded = remember { mutableStateOf(false) }
     Column {
@@ -158,34 +150,14 @@ private fun BookmarkOverflowMenu(
                     leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) }
                 )
             }
-            if (hasEbook) {
+            if (onFetchDetails != null) {
                 DropdownMenuItem(
-                    text = { Text("Epub") },
+                    text = { Text("Fetch website details") },
                     onClick = {
                         expanded.value = false
-                        actions.onClickEpub(getBookmark)
+                        onFetchDetails(getBookmark)
                     },
-                    leadingIcon = {
-                        Icon(painterResource(id = R.drawable.ic_book), contentDescription = null)
-                    }
-                )
-            }
-            DropdownMenuItem(
-                text = { Text("Share") },
-                onClick = {
-                    expanded.value = false
-                    actions.onClickShare(getBookmark)
-                },
-                leadingIcon = { Icon(Icons.Outlined.Share, contentDescription = null) }
-            )
-            if (onClickSync != null) {
-                DropdownMenuItem(
-                    text = { Text(if (BuildConfig.STANDALONE) "Fetch website details" else "Update") },
-                    onClick = {
-                        expanded.value = false
-                        onClickSync(getBookmark)
-                    },
-                    leadingIcon = { Icon(Icons.Outlined.CloudUpload, contentDescription = null) }
+                    leadingIcon = { Icon(Icons.Outlined.CloudDownload, contentDescription = null) }
                 )
             }
             actions.onManageOfflineArticle?.let { manage ->

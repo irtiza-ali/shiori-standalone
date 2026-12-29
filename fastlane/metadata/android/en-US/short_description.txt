@@ -1,1 +1,1 @@
-Requires your own Shiori server. Save links from any app and read offline.
+Save, organize, and read your bookmarks offline.

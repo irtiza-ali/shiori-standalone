@@ -127,6 +127,64 @@ class BookmarkFilesTest {
     }
 
     @Test
+    fun `imports folders separated by spacer paragraphs and normalizes millisecond dates`() {
+        val html = """
+            <DL><DT><H3>Reading</H3></DT><P><DL>
+            <DT><A HREF="https://example.com/" ADD_DATE="1700000000000" LAST_MODIFIED="1700000001">Article</A>
+            </DL></DL>
+        """.trimIndent()
+        val bookmark = BookmarkFiles.read(html.byteInputStream()).second.bookmarks.single()
+        assertEquals(listOf("Reading"), bookmark.tags)
+        assertEquals("2023-11-14 22:13:20", bookmark.created)
+        assertEquals("2023-11-14 22:13:21", bookmark.modified)
+    }
+
+    @Test
+    fun `detects UTF-16 JSON and HTML by their decoded contents`() {
+        val bookmark = PortableBookmark("https://example.com/", title = "日本語")
+        for (format in listOf(BookmarkFileFormat.JSON, BookmarkFileFormat.HTML)) {
+            val output = ByteArrayOutputStream()
+            BookmarkFiles.write(output, format, PortableLibrary(listOf(bookmark)))
+            val text = output.toString("UTF-8")
+            for (charset in listOf(Charsets.UTF_16LE, Charsets.UTF_16BE)) {
+                val bytes = ("\uFEFF" + text).toByteArray(charset)
+                val (restoredFormat, library) = BookmarkFiles.read(bytes.inputStream())
+                assertEquals(format, restoredFormat)
+                assertEquals(bookmark, library.bookmarks.single())
+            }
+        }
+    }
+
+    @Test
+    fun `HTML import keeps inline description text`() {
+        val html = """
+            <DL><DT><A HREF="https://example.com/">Article</A>
+            <DD>Keep <b>these</b> <a href="https://example.org/">linked</a> words.
+            </DL>
+        """.trimIndent()
+        val bookmark = BookmarkFiles.read(html.byteInputStream()).second.bookmarks.single()
+        assertEquals("Keep these linked words.", bookmark.excerpt)
+    }
+
+    @Test
+    fun `HTML import rejects overly nested documents`() {
+        val html = "<DL>".repeat(150) + """<DT><A HREF="https://example.com/">Article</A>""" +
+            "</DL>".repeat(150)
+        assertThrows(IllegalArgumentException::class.java) {
+            BookmarkFiles.read(html.byteInputStream())
+        }
+    }
+
+    @Test
+    fun `a near-limit saved article stays within the limit after ZIP import sanitization`() {
+        val paragraph = "<p>" + "x".repeat(248) + "</p>"
+        val article = paragraph.repeat(BookmarkFiles.MAX_ARTICLE / paragraph.length)
+        val library = PortableLibrary(listOf(PortableBookmark("https://example.com/", article = article)))
+        val restored = roundTrip(BookmarkFileFormat.ZIP, library).bookmarks.single()
+        assertEquals(article, ArticleExtractor.sanitizeRestoredHtml(requireNotNull(restored.article)))
+    }
+
+    @Test
     fun `HTML export escapes titles URLs tags and descriptions`() {
         val bookmark = PortableBookmark(
             url = "https://example.com/?a=1&b=2", title = "A < B & C",
@@ -193,6 +251,32 @@ class BookmarkFilesTest {
         assertTrue(restored.contains("data:image/png;base64,$png"))
         assertTrue(restored.contains("Text"))
         assertFalse(listOf("evil", "tracker", "svg+xml").any(restored::contains))
+    }
+
+    @Test
+    fun `invalid JSON shapes report readable field errors`() {
+        val cases = listOf(
+            """{"format":"shiori-standalone","version":1,"bookmarks":{}}""" to "Expected a JSON array for bookmarks.",
+            """{"format":"shiori-standalone","version":1,"bookmarks":[false]}""" to "Expected a JSON object for bookmark.",
+            """{"format":"shiori-standalone","version":1,"bookmarks":[{"url":"https://example.com","title":{}}]}""" to
+                "Expected text for title.",
+        )
+        for ((json, message) in cases) {
+            val failure = assertThrows(IllegalArgumentException::class.java) { BookmarkFiles.read(json.byteInputStream()) }
+            assertEquals(message, failure.message)
+        }
+    }
+
+    @Test
+    fun `ZIP size validation includes JSON metadata before opening the archive`() {
+        val article = "a".repeat(BookmarkFiles.MAX_ARTICLE)
+        val rows = (1..64).map { PortableBookmark(url = "https://example.com/$it", article = article) }
+        val destination = ByteArrayOutputStream()
+        val failure = assertThrows(IllegalArgumentException::class.java) {
+            BookmarkFiles.write(destination, BookmarkFileFormat.ZIP, PortableLibrary(rows))
+        }
+        assertEquals("This backup exceeds the file size limit.", failure.message)
+        assertEquals(0, destination.size())
     }
 
     private fun roundTrip(format: BookmarkFileFormat, library: PortableLibrary): PortableLibrary {

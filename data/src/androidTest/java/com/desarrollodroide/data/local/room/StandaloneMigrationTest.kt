@@ -13,9 +13,20 @@ import org.junit.Test
 
 class StandaloneMigrationTest {
     @Test
-    fun versionSevenLibraryOpensWithBookmarksTagsAndArticleIntact() = runBlocking {
+    fun versionSevenLibraryOpensWithBookmarksTagsAndArticleIntact() = checkUpgradeFrom(7)
+
+    @Test
+    fun versionEightLibraryOpensWithBookmarksTagsAndArticleIntact() = checkUpgradeFrom(8)
+
+    @Test
+    fun versionNineLibraryOpensWithBookmarksTagsAndArticleIntact() = checkUpgradeFrom(9)
+
+    @Test
+    fun versionTenRecoversTagsWithoutConfusingNewAndLegacyIds() = checkUpgradeFrom(10)
+
+    private fun checkUpgradeFrom(version: Int) = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val file = File.createTempFile("migration-v7-", ".db", context.cacheDir)
+        val file = File.createTempFile("migration-v$version-", ".db", context.cacheDir)
         try {
             SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
                 db.execSQL(
@@ -36,31 +47,53 @@ class StandaloneMigrationTest {
                 db.execSQL(
                     """
                     INSERT INTO bookmarks VALUES (
-                        10, 'https://example.com/old', 'Saved in version 7', '', '', 0, '',
+                        10, 'HTTPS://WWW.Example.com:443/old#heading', 'Saved in version 7', '', '', 0, '',
                         '2024-01-02 03:04:05', '', 1, 0, 0,
                         '[{"id":2,"name":"Reading","selected":false,"nBookmarks":1}]', 0, 0
                     )
                     """.trimIndent(),
                 )
                 db.execSQL("INSERT INTO tags VALUES (2, 'Reading', 1)")
-                db.execSQL("INSERT INTO bookmark_tag_cross_ref VALUES (10, 2)")
-                db.execSQL("INSERT INTO bookmark_html VALUES (10, 'https://example.com/old', '<p>Saved article</p>')")
-                db.version = 7
+                if (version < 10) db.execSQL("INSERT INTO bookmark_tag_cross_ref VALUES (10, 2)")
+                db.execSQL("INSERT INTO bookmark_tag_cross_ref VALUES (99, 2)")
+                db.execSQL("INSERT INTO bookmark_tag_cross_ref VALUES (10, 99)")
+                db.execSQL("INSERT INTO bookmark_html VALUES (99, 'https://example.com/orphan', '<p>Orphan</p>')")
+                db.execSQL("INSERT INTO bookmark_html VALUES (10, 'HTTPS://WWW.Example.com:443/old#heading', '<p>Saved article</p>')")
+                if (version >= 8) db.execSQL("ALTER TABLE bookmarks ADD COLUMN metadataKey TEXT")
+                if (version >= 9) db.execSQL("ALTER TABLE bookmarks ADD COLUMN articleRequestKey TEXT")
+                if (version >= 10) {
+                    db.execSQL("CREATE INDEX index_bookmark_tag_cross_ref_tagId ON bookmark_tag_cross_ref (tagId)")
+                    db.execSQL("UPDATE bookmarks SET metadataKey = 'meta-10', articleRequestKey = 'article-10' WHERE id = 10")
+                    // Recovering Science allocates ID 3. The next legacy entry uses that ID for History.
+                    db.execSQL(
+                        "UPDATE bookmarks SET tags = ? WHERE id = 10",
+                        arrayOf("""[{"id":2,"name":"Reading"},{"id":-1,"name":"Science"},{"id":3,"name":"History"}]"""),
+                    )
+                }
+                db.version = version
             }
             val migrated = Room.databaseBuilder(context, BookmarksDatabase::class.java, file.absolutePath)
                 .addMigrations(
                     BookmarksDatabase.MIGRATION_7_8,
                     BookmarksDatabase.MIGRATION_8_9,
                     BookmarksDatabase.MIGRATION_9_10,
+                    BookmarksDatabase.MIGRATION_10_11,
                 )
                 .build()
             try {
-                val bookmark = requireNotNull(migrated.bookmarksDao().getBookmarkById(10))
-                assertEquals("Saved in version 7", bookmark.title)
-                assertEquals(2, bookmark.tags.single().id)
-                assertNull(bookmark.metadataKey)
-                assertNull(bookmark.articleRequestKey)
-                assertEquals(1, migrated.tagDao().observeTagsWithCounts().first().single().nBookmarks)
+                val bookmark = requireNotNull(migrated.bookmarksDao().getBookmarkWithTags(10))
+                assertEquals("Saved in version 7", bookmark.bookmark.title)
+                val expectedTags = if (version == 10) mapOf("Reading" to 2, "Science" to 3, "History" to 4)
+                else mapOf("Reading" to 2)
+                assertEquals(expectedTags, bookmark.tags.associate { it.name to it.id })
+                assertEquals("https://www.example.com/old", bookmark.bookmark.normalizedUrl)
+                assertNull(migrated.bookmarkHtmlDao().getBookmarkHtml(99))
+                assertEquals(if (version == 10) "meta-10" else null, bookmark.bookmark.metadataKey)
+                assertEquals(if (version == 10) "article-10" else null, bookmark.bookmark.articleRequestKey)
+                assertEquals(
+                    expectedTags.keys.associateWith { 1 },
+                    migrated.tagDao().observeTagsWithCounts().first().associate { it.name to it.nBookmarks },
+                )
                 assertEquals("<p>Saved article</p>", migrated.bookmarkHtmlDao().getBookmarkHtml(10)?.readableContentHtml)
             } finally {
                 migrated.close()

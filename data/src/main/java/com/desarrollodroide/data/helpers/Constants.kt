@@ -8,7 +8,5 @@ enum class BookmarkViewType {
     SMALL
 }
 
-const val SHIORI_GITHUB_URL = "https://github.com/go-shiori/shiori"
-const val SHIORI_ANDROID_CLIENT_GITHUB_URL = "https://github.com/DesarrolloAntonio/Shiori-Android-Client"
-const val SESSION_HAS_BEEN_EXPIRED = com.desarrollodroide.network.retrofit.SESSION_EXPIRED_MESSAGE
+const val SHIORI_STANDALONE_GITHUB_URL = "https://github.com/irtiza-ali/shiori-standalone"
 

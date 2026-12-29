@@ -1,7 +1,6 @@
 package com.desarrollodroide.pagekeeper.ui.bookmarkeditor
 
 import com.desarrollodroide.pagekeeper.ui.components.CompactScreenHeader
-import com.desarrollodroide.pagekeeper.BuildConfig
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -125,12 +124,6 @@ fun BookmarkEditorView(
     availableTags: State<List<Tag>>,
     saveBookmark: (BookmarkEditorType) -> Unit,
     onBackClick: () -> Unit,
-    createArchive: Boolean,
-    onCreateArchiveChanged: (Boolean) -> Unit,
-    makeArchivePublic: Boolean,
-    onMakeArchivePublicChanged: (Boolean) -> Unit,
-    createEbook: Boolean,
-    onCreateEbookChanged: (Boolean) -> Unit,
     onUrlChange: (String) -> Unit = {},
     // Edited only, never added: a new bookmark gets its title and excerpt from the page.
     bookmarkTitle: String = "",
@@ -152,16 +145,17 @@ fun BookmarkEditorView(
     // Shiori refuses an edit with an empty title, so emptying one would fail on every retry. A title
     // that was blank and stays blank is not an edit, and the upload leaves it to the server.
     val titleMissing = isEdit && titleRequired && bookmarkTitle.isBlank()
-    val canEditUrl = isManual || (BuildConfig.STANDALONE && isEdit)
+    val canEditUrl = isManual || (isEdit)
+    val validUrl = isPlausibleBookmarkUrl(url)
     val canSave = when {
-        canEditUrl -> isPlausibleBookmarkUrl(url) && !titleMissing
+        canEditUrl -> validUrl && !titleMissing
         else -> !titleMissing
     }
 
     fun addTypedTag() {
-        val normalizedName = newTag.value.lowercase().trim()
+        val normalizedName = newTag.value.trim()
         if (normalizedName.isNotBlank() &&
-            assignedTags.value.none { it.name.lowercase() == normalizedName }
+            assignedTags.value.none { it.name.equals(normalizedName, ignoreCase = true) }
         ) {
             assignedTags.value = assignedTags.value + Tag(id = -1, name = normalizedName)
             newTag.value = ""
@@ -189,7 +183,7 @@ fun BookmarkEditorView(
                     modifier = Modifier
                         .fillMaxWidth()
                         .windowInsetsPadding(WindowInsets.navigationBars)
-                        .padding(horizontal = 16.dp, vertical = if (BuildConfig.STANDALONE) 8.dp else 16.dp),
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     // One button, full width. A Clear beside it took half the bar to offer
@@ -202,7 +196,7 @@ fun BookmarkEditorView(
                         modifier = Modifier
                             .widthIn(max = ContentMaxWidth)
                             .fillMaxWidth()
-                            .heightIn(min = if (BuildConfig.STANDALONE) 48.dp else ActionButtonHeight),
+                            .heightIn(min = 48.dp),
                         shape = CircleShape,
                     ) {
                         Icon(
@@ -231,10 +225,10 @@ fun BookmarkEditorView(
                         onValueChange = onUrlChange,
                         placeholder = "example.com",
                         leadingIcon = Icons.Outlined.Link,
-                        isError = url.isNotBlank() && !canSave,
+                        isError = url.isNotBlank() && !validUrl,
                         // A check once the link looks fetchable, so the field confirms as well as
                         // complains.
-                        trailingIcon = if (url.isNotBlank() && canSave) Icons.Filled.CheckCircle else null,
+                        trailingIcon = if (url.isNotBlank() && validUrl) Icons.Filled.CheckCircle else null,
                         supportingText = bookmarkUrlProblem(url) ?: "https:// is added if you leave it out",
                         // Without these the keyboard capitalises and autocorrects: typing
                         // google.es actually sent Google.es.
@@ -278,25 +272,25 @@ fun BookmarkEditorView(
                         }
                     }
                 }
-                if (isEdit || BuildConfig.STANDALONE) {
-                    // Labelled rather than placeholder only: both open already filled in, and a
-                    // placeholder disappears the moment there is text, leaving two unnamed boxes.
+                // Labelled rather than placeholder only: both open already filled in, and a
+                // placeholder disappears the moment there is text, leaving two unnamed boxes.
+                Spacer(modifier = Modifier.height(12.dp))
+                FilledField(
+                    value = bookmarkTitle,
+                    onValueChange = onBookmarkTitleChange,
+                    label = "Title",
+                    placeholder = "Title",
+                    leadingIcon = Icons.Outlined.Title,
+                    isError = titleMissing,
+                    supportingText = if (titleMissing) "A bookmark needs a title" else null,
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Sentences,
+                        imeAction = ImeAction.Next,
+                    ),
+                )
+                if (isEdit) {
                     Spacer(modifier = Modifier.height(12.dp))
                     FilledField(
-                        value = bookmarkTitle,
-                        onValueChange = onBookmarkTitleChange,
-                        label = "Title",
-                        placeholder = "Title",
-                        leadingIcon = Icons.Outlined.Title,
-                        isError = titleMissing,
-                        supportingText = if (titleMissing) "A bookmark needs a title" else null,
-                        keyboardOptions = KeyboardOptions(
-                            capitalization = KeyboardCapitalization.Sentences,
-                            imeAction = ImeAction.Next,
-                        ),
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    if (isEdit) FilledField(
                         value = excerpt,
                         onValueChange = onExcerptChange,
                         label = "Excerpt",
@@ -306,36 +300,6 @@ fun BookmarkEditorView(
                         keyboardOptions = KeyboardOptions(
                             capitalization = KeyboardCapitalization.Sentences,
                         ),
-                    )
-                }
-            }
-        }
-        val optionsSection: @Composable () -> Unit = {
-            Section(title = "Options", color = MaterialTheme.colorScheme.secondary) {
-                // Connected rows, the way Settings draws its groups, in this section's indigo.
-                SettingsRows(accent = SettingsAccents.visual) {
-                    if (!isEdit) {
-                        SwitchOption(
-                            title = "Create archive",
-                            subtitle = "Keep an offline copy of the page",
-                            icon = Icons.Outlined.Archive,
-                            checked = createArchive,
-                            onCheckedChange = onCreateArchiveChanged,
-                        )
-                        SwitchOption(
-                            title = "Create ebook",
-                            subtitle = "Also save it as an epub",
-                            icon = Icons.Outlined.MenuBook,
-                            checked = createEbook,
-                            onCheckedChange = onCreateEbookChanged,
-                        )
-                    }
-                    SwitchOption(
-                        title = "Public",
-                        subtitle = "Anyone with the link can read it",
-                        icon = Icons.Outlined.Public,
-                        checked = makeArchivePublic,
-                        onCheckedChange = onMakeArchivePublicChanged,
                     )
                 }
             }
@@ -429,7 +393,6 @@ fun BookmarkEditorView(
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
                         linkSection()
-                        if (!BuildConfig.STANDALONE) optionsSection()
                     }
                     // Tags gets its own column because it is the half that grows: assigned chips
                     // and suggestions have no fixed height, and the other two do.
@@ -450,10 +413,9 @@ fun BookmarkEditorView(
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 20.dp),
-                    verticalArrangement = Arrangement.spacedBy(if (BuildConfig.STANDALONE) 16.dp else 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     linkSection()
-                    if (!BuildConfig.STANDALONE) optionsSection()
                     tagsSection()
                     Spacer(modifier = Modifier.height(8.dp))
                 }
@@ -473,55 +435,9 @@ private fun EditorHeader(
     onBackClick: () -> Unit,
     windowInsets: WindowInsets,
 ) {
-    if (BuildConfig.STANDALONE) {
-        CompactScreenHeader(title, onBackClick, windowInsets.only(WindowInsetsSides.Top))
-        return
-    }
-    val decoration = MaterialShapes.Flower.toShape()
-    val decorationColor = MaterialTheme.colorScheme.tertiaryContainer
-    Surface(color = MaterialTheme.colorScheme.surface) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clipToBounds()
-                .drawBehind {
-                    val side = 260.dp.toPx()
-                    val outline = decoration.createOutline(Size(side, side), layoutDirection, this)
-                    translate(left = size.width - side + 100.dp.toPx(), top = -side / 2f) {
-                        drawOutline(outline, decorationColor)
-                    }
-                }
-                .windowInsetsPadding(windowInsets.only(WindowInsetsSides.Top)),
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(64.dp)
-                    .padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                FilledTonalIconButton(
-                    onClick = onBackClick,
-                    colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                    ),
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                }
-            }
-            Text(
-                text = title,
-                style = MaterialTheme.typography.displaySmall,
-                fontWeight = FontWeight.Black,
-                letterSpacing = (-1).sp,
-                modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 16.dp),
-            )
-        }
-    }
+    CompactScreenHeader(title, onBackClick, windowInsets.only(WindowInsetsSides.Top))
 }
 
-/** A heading, in its section's colour, and the thing it describes. */
 @Composable
 private fun Section(
     title: String,
@@ -669,12 +585,6 @@ private fun BookmarkEditorPreview() {
         availableTags = remember { mutableStateOf(listOf(tag1, tag2)) },
         newTag = newTag,
         onBackClick = {},
-        makeArchivePublic = true,
-        createArchive = false,
-        createEbook = false,
-        onMakeArchivePublicChanged = {},
-        onCreateEbookChanged = {},
-        onCreateArchiveChanged = {}
     )
 }
 
@@ -691,12 +601,6 @@ private fun BookmarkEditorEditPreview() {
         availableTags = remember { mutableStateOf(listOf(tag1)) },
         newTag = remember { mutableStateOf("") },
         onBackClick = {},
-        makeArchivePublic = false,
-        createArchive = false,
-        createEbook = false,
-        onMakeArchivePublicChanged = {},
-        onCreateEbookChanged = {},
-        onCreateArchiveChanged = {},
         bookmarkTitle = "Jetpack Compose UI App Development Toolkit",
         excerpt = "Jetpack Compose is Android's recommended modern toolkit for building native UI.",
     )

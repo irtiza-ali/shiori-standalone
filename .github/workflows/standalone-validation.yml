@@ -2,6 +2,8 @@ name: Standalone validation
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
   push:
     branches: [main]
     paths-ignore:
@@ -25,7 +27,11 @@ jobs:
         with:
           packages: platform-tools platforms;android-37.0
       - run: python3 data/src/test/python/test_standalone_integrity.py
-      - run: ./gradlew :data:testDebugUnitTest :presentation:testStandaloneDebugUnitTest :presentation:testProductionDebugUnitTest
+      - name: Run unit tests
+        run: >-
+          ./gradlew :data:testDebugUnitTest :model:testDebugUnitTest
+          :presentation:testDebugUnitTest
+      - run: ./gradlew :presentation:lintDebug :presentation:assembleMinified
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -66,8 +72,22 @@ jobs:
           script: >-
             ./gradlew :data:connectedDebugAndroidTest
             -Pandroid.testInstrumentationRunnerArguments.class=com.desarrollodroide.data.backup.LibraryBackupTest,com.desarrollodroide.data.local.room.StandaloneMigrationTest,com.desarrollodroide.data.repository.LocalBookmarkLibraryTest,com.desarrollodroide.data.website.OfflineArticleReliabilityTest
+      - name: Run standalone Compose tests
+        if: matrix.api == 35
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim
+          disable-animations: true
+          script: >-
+            ./gradlew :presentation:connectedDebugAndroidTest
+            -Pandroid.testInstrumentationRunnerArguments.class=com.desarrollodroide.pagekeeper.ui.SearchFieldTest,com.desarrollodroide.pagekeeper.ui.feed.BookmarkItemLayoutTest,com.desarrollodroide.pagekeeper.ui.feed.FeedCardActionsTest#appendingBookmarksKeepsTheVisiblePage,com.desarrollodroide.pagekeeper.ui.settings.SwitchOptionTest,com.desarrollodroide.pagekeeper.ui.readablecontent.NativeArticleTextTest
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: standalone-android-${{ matrix.api }}-results
-          path: data/build/outputs/androidTest-results
+          path: |
+            data/build/outputs/androidTest-results
+            presentation/build/outputs/androidTest-results
