@@ -145,7 +145,7 @@ interface BookmarksDao {
   ): Flow<Int>
 
   @Transaction
-  @Query("SELECT * FROM bookmarks " + BOOKMARK_FILTER + " ORDER BY CASE WHEN :continueReading THEN last_read_at END DESC, id DESC")
+  @Query("SELECT bookmarks.*, (SELECT COUNT(*) FROM bookmark_annotations WHERE bookmarkId = bookmarks.id) AS annotationCount FROM bookmarks " + BOOKMARK_FILTER + " ORDER BY CASE WHEN :continueReading THEN last_read_at END DESC, id DESC")
   fun getFilteredPagingBookmarks(
     searchText: String,
     tagIds: List<Int>,
@@ -158,22 +158,22 @@ interface BookmarksDao {
   // Paging operations
 
   @Transaction
-  @Query("SELECT * FROM bookmarks")
+  @Query("SELECT *, 0 AS annotationCount FROM bookmarks")
   fun getAllWithTags(): Flow<List<BookmarkWithTags>>
 
   @Query("SELECT * FROM bookmarks WHERE id = :id")
   fun observeBookmark(id: Int): Flow<BookmarkEntity?>
 
   @Transaction
-  @Query("SELECT * FROM bookmarks WHERE id = :id")
+  @Query("SELECT *, 0 AS annotationCount FROM bookmarks WHERE id = :id")
   fun observeBookmarkWithTags(id: Int): Flow<BookmarkWithTags?>
 
   @Transaction
-  @Query("SELECT * FROM bookmarks WHERE id = :id")
+  @Query("SELECT *, 0 AS annotationCount FROM bookmarks WHERE id = :id")
   suspend fun getBookmarkWithTags(id: Int): BookmarkWithTags?
 
   @Transaction
-  @Query("SELECT * FROM bookmarks WHERE id IN (:ids)")
+  @Query("SELECT *, 0 AS annotationCount FROM bookmarks WHERE id IN (:ids)")
   suspend fun getBookmarksWithTags(ids: List<Int>): List<BookmarkWithTags>
 
   @Query("SELECT * FROM bookmarks WHERE id = :bookmarkId")

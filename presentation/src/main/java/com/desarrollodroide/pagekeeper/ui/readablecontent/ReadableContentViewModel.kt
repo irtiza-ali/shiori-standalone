@@ -30,6 +30,8 @@ class ReadableContentViewModel(
     val offlineArticle = _offlineArticle.asStateFlow()
     private val _bookmark = MutableStateFlow<Bookmark?>(null)
     val bookmark = _bookmark.asStateFlow()
+    private val _bookmarkLoaded = MutableStateFlow(false)
+    val bookmarkLoaded = _bookmarkLoaded.asStateFlow()
     val libraryTags = library.getLocalTags()
     private val _tagError = MutableStateFlow(false)
     val tagError = _tagError.asStateFlow()
@@ -55,10 +57,16 @@ class ReadableContentViewModel(
         loadedId = bookmarkId
         loading?.cancel()
         _offlineArticle.value = null
+        _bookmarkLoaded.value = false
         _bookmark.value = null
         loading = viewModelScope.launch {
             launch { offlineArticles.observe(bookmarkId).collect { _offlineArticle.value = it } }
-            launch { library.observeBookmark(bookmarkId).collect { _bookmark.value = it } }
+            launch {
+                library.observeBookmark(bookmarkId).collect {
+                    _bookmark.value = it
+                    _bookmarkLoaded.value = true
+                }
+            }
         }
     }
 

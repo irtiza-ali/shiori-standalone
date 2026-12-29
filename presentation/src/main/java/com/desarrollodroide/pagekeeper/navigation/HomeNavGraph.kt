@@ -16,10 +16,7 @@ import com.desarrollodroide.pagekeeper.ui.settings.PrivacyPolicyScreen
 import com.desarrollodroide.pagekeeper.ui.settings.SettingsScreen
 import com.desarrollodroide.pagekeeper.ui.tags.TagsScreen
 import com.desarrollodroide.pagekeeper.ui.settings.TermsOfUseScreen
-import com.desarrollodroide.pagekeeper.extensions.isRTLText
 import com.desarrollodroide.pagekeeper.ui.readablecontent.ReadableContentScreen
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.*
 import com.desarrollodroide.model.Bookmark
 import com.desarrollodroide.pagekeeper.ui.bookmarkeditor.BookmarkEditorScreen
@@ -127,26 +124,12 @@ fun HomeNavGraph(
             )
         ) { backStackEntry ->
             val bookmarkId = backStackEntry.arguments?.getInt("bookmarkId") ?: 0
-            val bookmark by feedViewModel.currentBookmark.collectAsState()
-
-            LaunchedEffect(bookmarkId) {
-                feedViewModel.loadBookmarkById(bookmarkId)
-            }
-
-            bookmark?.takeIf { it.id == bookmarkId }?.let {
-                ReadableContentScreen(
-                    readableContentViewModel = koinViewModel(),
-                    bookmarkId = bookmarkId,
-                    bookmarkUrl = it.url,
-                    onBack = {
-                        navController.navigateUp()
-                    },
-                    openUrlInBrowser = openUrlInBrowser,
-                    bookmarkTitle = it.title,
-                    isRtl = it.title.isRTLText() || it.excerpt.isRTLText(),
-                )
-            }
+            ReadableContentScreen(
+                readableContentViewModel = koinViewModel(),
+                bookmarkId = bookmarkId,
+                onBack = { navController.navigateUp() },
+                openUrlInBrowser = openUrlInBrowser,
+            )
         }
-
     }
 }

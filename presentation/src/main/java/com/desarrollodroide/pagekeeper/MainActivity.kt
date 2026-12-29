@@ -23,6 +23,7 @@ class MainActivity : ComponentActivity() {
     @RequiresApi(Build.VERSION_CODES.N)
     @OptIn(ExperimentalFoundationApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
+        setTheme(R.style.Theme_Shiori)
         // Draw behind the system bars and let them take their colour from the content underneath.
         // This replaces the old `window.statusBarColor` write in ShioriTheme, which is deprecated
         // and a no-op from Android 15 onwards.

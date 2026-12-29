@@ -27,7 +27,6 @@ import androidx.paging.cachedIn
 import androidx.paging.PagingData
 import com.desarrollodroide.data.repository.LocalBookmarkLibrary
 import com.desarrollodroide.pagekeeper.ui.components.success
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.first
@@ -49,8 +48,6 @@ class FeedViewModel(
     val bookmarksUiState = _bookmarksUiState.asStateFlow()
     private val _tagsState = MutableStateFlow(UiState<List<Tag>>(idle = true))
     val tagsState = _tagsState.asStateFlow()
-    private val _currentBookmark = MutableStateFlow<Bookmark?>(null)
-    val currentBookmark = _currentBookmark.asStateFlow()
     private val _selectedBookmarks = MutableStateFlow<List<Bookmark>>(emptyList())
     val selectedBookmarks = _selectedBookmarks.asStateFlow()
     val showBookmarkEditorScreen = mutableStateOf(false)
@@ -302,18 +299,6 @@ class FeedViewModel(
     fun resetTags() {
         viewModelScope.launch {
             settingsPreferenceDataSource.setSelectedCategories(emptyList())
-        }
-    }
-
-    private var observedBookmark: Job? = null
-
-    fun loadBookmarkById(id: Int) {
-        observedBookmark?.cancel()
-        if (_currentBookmark.value?.id != id) _currentBookmark.value = null
-        observedBookmark = viewModelScope.launch {
-            localLibrary.observeBookmark(id).collect { bookmark ->
-                _currentBookmark.value = bookmark
-            }
         }
     }
 

@@ -12,4 +12,5 @@ data class BookmarkWithTags(
         associateBy = Junction(BookmarkTagCrossRef::class, parentColumn = "bookmarkId", entityColumn = "tagId"),
     )
     val tags: List<TagEntity>,
+    val annotationCount: Int = 0,
 )

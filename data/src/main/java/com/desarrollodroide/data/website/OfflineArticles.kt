@@ -20,6 +20,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -47,7 +48,7 @@ class OfflineArticles(private val database: BookmarksDatabase, private val work:
     fun observe(id: Int) = combine(
         bookmarks.observeBookmark(id),
         articles.observeBookmarkHtml(id),
-        work.getWorkInfosForUniqueWorkFlow(workName(id)),
+        work.getWorkInfosForUniqueWorkFlow(workName(id)).onStart { emit(emptyList()) },
     ) { bookmark, saved, jobs ->
         val job = bookmark?.articleRequestKey?.let { key -> jobs.firstOrNull { key in it.tags } }
         OfflineArticleState(

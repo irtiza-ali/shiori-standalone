@@ -277,8 +277,8 @@ fun prepareArticleForReading(html: String, forNativeText: Boolean, showImages: B
             row.after("<br>")
         }
         article.select("figcaption, pre").forEach { it.tagName("p") }
-        // Android's HTML parser ignores figure boundaries. Give images their own line.
-        article.select("img").forEach { it.before("<br>").after("<br>") }
+        // HtmlCompat recognizes div as a block. Keep figures together without adding blank lines.
+        article.select("figure").forEach { it.tagName("div") }
     }
     return article.html()
 }

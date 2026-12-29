@@ -71,7 +71,7 @@ class BookmarkItemLayoutTest {
                 LazyColumn(modifier = Modifier.width(280.dp)) {
                     items(1) {
                         BookmarkItem(
-                            getBookmark = { bookmark(id = 1) },
+                            getBookmark = { bookmark(id = 1).copy(annotationCount = 2, wordCount = 800) },
                             actions = noopActions,
                             viewType = BookmarkViewType.FULL,
                         )
@@ -80,5 +80,7 @@ class BookmarkItemLayoutTest {
             }
         }
         rule.onNodeWithText("A bookmark title").assertIsDisplayed()
+        rule.onNodeWithText("2 annotations").assertIsDisplayed()
+        rule.onNodeWithText("4 min read").assertIsDisplayed()
     }
 }

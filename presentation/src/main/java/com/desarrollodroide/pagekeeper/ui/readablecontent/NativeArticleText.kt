@@ -1,10 +1,13 @@
 package com.desarrollodroide.pagekeeper.ui.readablecontent
 
+import android.annotation.SuppressLint
+import android.content.Context
 import android.content.res.Resources
 import android.graphics.BitmapFactory
 import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
+import android.text.style.ImageSpan
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.Spannable
@@ -20,6 +23,10 @@ import android.view.ViewOutlineProvider
 import android.util.TypedValue
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -29,11 +36,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -47,6 +56,7 @@ import com.desarrollodroide.data.website.isSupportedArticleImageSize
 import com.desarrollodroide.data.website.prepareArticleForReading
 import com.desarrollodroide.pagekeeper.extensions.openUrlInBrowser
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
@@ -81,17 +91,35 @@ internal fun NativeArticleText(
     val currentHighlightTap by rememberUpdatedState(onHighlightTap)
     val horizontalPadding = with(LocalDensity.current) { style.sideMargin.dp.roundToPx() }
     val verticalPadding = with(LocalDensity.current) { 12.dp.roundToPx() }
-    val resources = LocalContext.current.resources
+    val resources = LocalResources.current
+    val maxImageHeight = with(LocalDensity.current) { 240.dp.roundToPx() }
     var viewportWidth by remember { mutableIntStateOf(0) }
     val imageWidth = (viewportWidth - 2 * horizontalPadding).coerceAtLeast(0)
-    val preparedHtml = remember(html, style.showImages) {
-        lazy { prepareArticleForReading(html, forNativeText = true, showImages = style.showImages) }
+    val article by produceState<Spanned?>(null, html, style.showImages, style.paragraphGap) {
+        value = withContext(Dispatchers.Default) {
+            formatArticleText(
+                prepareArticleForReading(html, forNativeText = true, showImages = style.showImages),
+                style.paragraphGap,
+            )
+        }
     }
-    val article by produceState<Spanned?>(initialValue = null, preparedHtml, imageWidth, resources, style.paragraphGap) {
-        if (imageWidth > 0) {
-            value = withContext(Dispatchers.Default) {
-                formatArticleText(preparedHtml.value, resources, imageWidth, style.paragraphGap)
+    val images by produceState<ArticleImageBatch?>(null, article, imageWidth, maxImageHeight, resources) {
+        val content = article ?: return@produceState
+        if (imageWidth <= 0 || !style.showImages) return@produceState
+        val sources = content.getSpans(0, content.length, ImageSpan::class.java)
+        if (sources.isEmpty()) return@produceState
+        // Let the article paint before decoding bitmaps. These replace spans at the same offsets.
+        withFrameNanos { }
+        value = withContext(Dispatchers.Default) {
+            var bytesLeft = 12 * 1024 * 1024
+            val decoded = sources.mapNotNull { span ->
+                ensureActive()
+                val bitmap = articleDrawable(span.source ?: return@mapNotNull null, resources, imageWidth, maxImageHeight, bytesLeft)
+                    ?: return@mapNotNull null
+                bytesLeft -= bitmap.bitmap.allocationByteCount
+                ArticleImage(span, bitmap)
             }
+            ArticleImageBatch(content, decoded)
         }
     }
     val anchors by produceState<Pair<Spanned, List<AnchoredAnnotation>>?>(
@@ -120,115 +148,178 @@ internal fun NativeArticleText(
         }
     }
     val textSizePx = with(LocalDensity.current) { (18f * fontSizePercent / 100f).sp.toPx() }
-    AndroidView(
-        modifier = modifier.clipToBounds().onSizeChanged { viewportWidth = it.width },
-        factory = { context ->
-            val textView = NativeArticleHighlights(context).apply {
-                includeFontPadding = false
-                setTextIsSelectable(true)
-                movementMethod = SelectableLinkMovement(context, { currentOnArticleTap() }, { currentHighlightTap(it) })
-                customSelectionActionModeCallback = AnnotationSelectionMenu(this) { selection, note ->
-                    currentOnSelection(selection, note)
-                }
-            }
-            object : ScrollView(context) {
-                private var layingOut = false
-
-                override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
-                    val position = savedPosition[0]
-                    layingOut = true
-                    super.onLayout(changed, left, top, right, bottom)
-                    if (textView.tag != null) {
-                        scrollTo(0, (position * (textView.height - height).coerceAtLeast(0)).roundToInt())
-                    }
-                    layingOut = false
-                    reportProgress()
-                }
-
-                override fun onScrollChanged(x: Int, y: Int, oldX: Int, oldY: Int) {
-                    super.onScrollChanged(x, y, oldX, oldY)
-                    reportProgress()
-                    if (!layingOut && textView.tag != null && textView.height > height) {
-                        currentOnPositionChanged(savedPosition[0])
+    Box(modifier.clipToBounds().onSizeChanged { viewportWidth = it.width }) {
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { context ->
+                val textView = NativeArticleHighlights(context).apply {
+                    includeFontPadding = false
+                    setTextIsSelectable(true)
+                    movementMethod = SelectableLinkMovement(context, { currentOnArticleTap() }, { currentHighlightTap(it) })
+                    customSelectionActionModeCallback = AnnotationSelectionMenu(this) { selection, note ->
+                        currentOnSelection(selection, note)
                     }
                 }
-
-                private fun reportProgress() {
-                    if (!layingOut && textView.tag != null && height > 0 && width > 0) {
-                        val range = textView.height - height
-                        if (range > 0) savedPosition[0] = (scrollY.toFloat() / range).coerceIn(0f, 1f)
-                        currentOnProgress(articleProgress(scrollY, range, width))
-                    }
-                }
-            }.apply {
-                outlineProvider = ViewOutlineProvider.BOUNDS
-                clipToOutline = true
-                isVerticalScrollBarEnabled = false
-                isFillViewport = true
-                addView(textView)
-                val finder = NativeArticleFind(this, textView, search)
-                setTag(com.desarrollodroide.pagekeeper.R.id.article_finder, finder)
-                search.move = finder::move
-                navigation.jump = { id ->
-                    val offset = textView.offsetOf(id)
-                    if (offset == null) false
-                    else {
-                        textView.doOnLayout {
-                            val layout = textView.layout ?: return@doOnLayout
-                            scrollTo(0, textView.totalPaddingTop + layout.getLineTop(layout.getLineForOffset(offset)) - height / 4)
+                ArticleScrollView(
+                    context, textView, savedPosition,
+                    { currentOnProgress(it) }, { currentOnPositionChanged(it) },
+                ).apply {
+                    val finder = NativeArticleFind(this, textView, search)
+                    setTag(com.desarrollodroide.pagekeeper.R.id.article_finder, finder)
+                    search.move = finder::move
+                    navigation.jump = { id ->
+                        val offset = textView.offsetOf(id)
+                        if (offset == null) false
+                        else {
+                            textView.doOnLayout {
+                                val layout = textView.layout ?: return@doOnLayout
+                                scrollTo(0, textView.totalPaddingTop + layout.getLineTop(layout.getLineForOffset(offset)) - height / 4)
+                            }
+                            true
                         }
-                        true
                     }
                 }
-            }
-        },
-        onRelease = {
-            search.move = null
-            navigation.jump = null
-        },
-        update = { scrollView ->
-            val textView = scrollView.getChildAt(0) as NativeArticleHighlights
-            if (textView.textSize != textSizePx) {
-                textView.setTextSize(TypedValue.COMPLEX_UNIT_PX, textSizePx)
-            }
-            if (textView.typeface != typeface) textView.typeface = typeface
-            if (textView.lineSpacingMultiplier != style.lineHeight) textView.setLineSpacing(0f, style.lineHeight)
-            textView.setTextColor(colors.onSurface.toArgb())
-            textView.setLinkTextColor(colors.primary.toArgb())
-            textView.setPadding(horizontalPadding, verticalPadding, horizontalPadding, verticalPadding)
-            textView.textDirection = if (isRtl) View.TEXT_DIRECTION_RTL else View.TEXT_DIRECTION_LTR
-            if (textView.tag !== article) {
-                textView.tag = article
-                textView.setText(article, TextView.BufferType.SPANNABLE)
-            }
-            textView.applyHighlights(anchors?.takeIf { it.first === article }?.second.orEmpty())
-            val finder = scrollView.getTag(com.desarrollodroide.pagekeeper.R.id.article_finder) as NativeArticleFind
-            finder.update(
-                matches?.takeIf { it.article === article && it.query == query },
-                colors.secondaryContainer.toArgb(), colors.onSecondaryContainer.toArgb(),
-                colors.primary.toArgb(), colors.onPrimary.toArgb(),
-            )
-        },
-    )
+            },
+            onRelease = {
+                search.move = null
+                navigation.jump = null
+            },
+            update = { scrollView ->
+                val textView = scrollView.getChildAt(0) as NativeArticleHighlights
+                if (textView.textSize != textSizePx) {
+                    textView.setTextSize(TypedValue.COMPLEX_UNIT_PX, textSizePx)
+                }
+                if (textView.typeface != typeface) textView.typeface = typeface
+                if (textView.lineSpacingMultiplier != style.lineHeight) textView.setLineSpacing(0f, style.lineHeight)
+                textView.setTextColor(colors.onSurface.toArgb())
+                textView.setLinkTextColor(colors.primary.toArgb())
+                textView.setPadding(horizontalPadding, verticalPadding, horizontalPadding, verticalPadding)
+                textView.textDirection = if (isRtl) View.TEXT_DIRECTION_RTL else View.TEXT_DIRECTION_LTR
+                if (textView.tag !== article) {
+                    textView.tag = article
+                    textView.setText(article, TextView.BufferType.SPANNABLE)
+                }
+                scrollView.applyImages(images?.takeIf { it.article === article })
+                textView.applyHighlights(anchors?.takeIf { it.first === article }?.second.orEmpty())
+                val finder = scrollView.getTag(com.desarrollodroide.pagekeeper.R.id.article_finder) as NativeArticleFind
+                finder.update(
+                    matches?.takeIf { it.article === article && it.query == query },
+                    colors.secondaryContainer.toArgb(), colors.onSecondaryContainer.toArgb(),
+                    colors.primary.toArgb(), colors.onPrimary.toArgb(),
+                )
+            },
+        )
+        if (article == null) {
+            CircularProgressIndicator(Modifier.align(Alignment.Center).size(24.dp))
+        }
+    }
 }
 
-private fun formatArticleText(html: String, resources: Resources, imageWidth: Int, paragraphGap: Float): Spanned {
+private data class ArticleImage(val placeholder: ImageSpan, val drawable: BitmapDrawable)
+private data class ArticleImageBatch(val article: Spanned, val images: List<ArticleImage>)
+
+// Created by AndroidView with the reader callbacks and text view.
+@SuppressLint("ViewConstructor")
+private class ArticleScrollView(
+    context: Context,
+    private val textView: TextView,
+    private val savedPosition: FloatArray,
+    private val onProgress: (Float) -> Unit,
+    private val onPositionChanged: (Float) -> Unit,
+) : ScrollView(context) {
+    private var layingOut = false
+    private var scrolledArticle = false
+    private var imageAnchor: Pair<Int, Int>? = null
+    private var appliedImages: ArticleImageBatch? = null
+    private val installedSpans = mutableListOf<ImageSpan>()
+
+    init {
+        outlineProvider = ViewOutlineProvider.BOUNDS
+        clipToOutline = true
+        isVerticalScrollBarEnabled = false
+        isFillViewport = true
+        addView(textView)
+    }
+
+    fun applyImages(batch: ArticleImageBatch?) {
+        if (batch == null || batch === appliedImages) return
+        val text = textView.text as? Spannable ?: return
+        if (batch.images.isEmpty()) return
+        if (scrolledArticle || appliedImages != null) {
+            textView.layout?.let { layout ->
+                val top = scrollY - textView.totalPaddingTop
+                val line = layout.getLineForVertical(top)
+                imageAnchor = layout.getLineStart(line) to (top - layout.getLineTop(line))
+            }
+        }
+        installedSpans.forEach(text::removeSpan)
+        installedSpans.clear()
+        for ((placeholder, drawable) in batch.images) {
+            val start = batch.article.getSpanStart(placeholder)
+            val end = batch.article.getSpanEnd(placeholder)
+            if (start < 0 || end > text.length) continue
+            text.removeSpan(placeholder)
+            val span = ImageSpan(drawable, placeholder.source.orEmpty())
+            text.setSpan(span, start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            installedSpans += span
+        }
+        appliedImages = batch
+        requestLayout()
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        val position = savedPosition[0]
+        layingOut = true
+        super.onLayout(changed, left, top, right, bottom)
+        if (textView.tag != null) {
+            val anchor = imageAnchor
+            val layout = textView.layout
+            val target = if (anchor != null && layout != null) {
+                val line = layout.getLineForOffset(anchor.first.coerceAtMost(textView.length()))
+                val offset = anchor.second.coerceAtMost(layout.getLineBottom(line) - layout.getLineTop(line) - 1)
+                textView.totalPaddingTop + layout.getLineTop(line) + offset
+            } else {
+                (position * (textView.height - height).coerceAtLeast(0)).roundToInt()
+            }
+            imageAnchor = null
+            scrollTo(0, target)
+        }
+        layingOut = false
+        reportProgress()
+    }
+
+    override fun onScrollChanged(x: Int, y: Int, oldX: Int, oldY: Int) {
+        super.onScrollChanged(x, y, oldX, oldY)
+        reportProgress()
+        if (!layingOut && textView.tag != null && textView.height > height) {
+            scrolledArticle = true
+            onPositionChanged(savedPosition[0])
+        }
+    }
+
+    private fun reportProgress() {
+        if (layingOut || textView.tag == null || height == 0 || width == 0) return
+        val range = textView.height - height
+        if (range > 0) savedPosition[0] = (scrollY.toFloat() / range).coerceIn(0f, 1f)
+        onProgress(articleProgress(scrollY, range, width))
+    }
+}
+
+private fun formatArticleText(html: String, paragraphGap: Float): Spanned {
     val flags = HtmlCompat.FROM_HTML_MODE_COMPACT
-    var remainingImageBytes = 12 * 1024 * 1024
     val parsed = HtmlCompat.fromHtml(
         html,
         flags,
-        { source ->
-            articleDrawable(source, resources, imageWidth, remainingImageBytes).also { drawable ->
-                if (drawable is BitmapDrawable) remainingImageBytes -= drawable.bitmap.allocationByteCount
-            }
-        },
+        { ColorDrawable(android.graphics.Color.TRANSPARENT).apply { setBounds(0, 0, 0, 0) } },
         null,
     )
     return (parsed as? Spannable ?: SpannableString(parsed)).apply {
         // Add space after the last line of each text block without expanding wrapped lines.
-        for (index in 1 until length - 1) {
-            if (this[index] == '\n' && this[index - 1] != '\n') {
+        var hasImage = false
+        for (index in 0 until length - 1) {
+            if (this[index] == '\uFFFC') hasImage = true
+            if (this[index] != '\n') continue
+            if (!hasImage && index > 0 && this[index - 1] != '\n') {
                 val paragraphEnd = index + 1
                 val gap = LineHeightSpan { _, _, end, _, _, metrics ->
                     if (end == paragraphEnd) {
@@ -239,6 +330,7 @@ private fun formatArticleText(html: String, resources: Resources, imageWidth: In
                 }
                 setSpan(gap, index, paragraphEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
+            hasImage = false
         }
         getSpans(0, length, URLSpan::class.java).forEach { span ->
             val url = span.url
@@ -390,25 +482,22 @@ private fun articleDrawable(
     source: String,
     resources: Resources,
     maxWidth: Int,
+    maxHeight: Int,
     remainingBytes: Int,
-): android.graphics.drawable.Drawable {
-    val hidden = ColorDrawable(android.graphics.Color.TRANSPARENT).apply { setBounds(0, 0, 1, 1) }
-    if (remainingBytes < 4) return hidden
+): BitmapDrawable? {
+    if (remainingBytes < 4) return null
     return try {
-        val bytes = decodeStaticArticleImage(source) ?: return hidden
+        val bytes = decodeStaticArticleImage(source) ?: return null
         val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
         val width = options.outWidth
         val height = options.outHeight
-        if (!isSupportedArticleImageSize(width, height)) return hidden
-        val displayedWidth = minOf(width, maxWidth)
-        val displayedHeight = (height.toDouble() * displayedWidth / width)
-            .coerceIn(1.0, maxWidth * 3.0).roundToInt()
-        val fittedWidth = (width.toDouble() * displayedHeight / height).roundToInt().coerceIn(1, displayedWidth)
+        if (!isSupportedArticleImageSize(width, height)) return null
+        val (displayedWidth, displayedHeight) = fitArticleImage(width, height, maxWidth, maxHeight)
 
         options.inJustDecodeBounds = false
         options.inSampleSize = 1
-        val longestEdge = maxOf(fittedWidth, displayedHeight).coerceAtMost(1024)
+        val longestEdge = maxOf(displayedWidth, displayedHeight).coerceAtMost(1024)
         while (true) {
             val sample = options.inSampleSize
             val sampledWidth = (width.toLong() + sample - 1) / sample
@@ -416,16 +505,22 @@ private fun articleDrawable(
             if (maxOf(sampledWidth, sampledHeight) <= longestEdge &&
                 sampledWidth * sampledHeight <= remainingBytes / 4
             ) break
-            if (sample >= (1 shl 30)) return hidden
+            if (sample >= (1 shl 30)) return null
             options.inSampleSize *= 2
         }
-        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return hidden
+        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return null
         if (bitmap.allocationByteCount > remainingBytes) {
             bitmap.recycle()
-            return hidden
+            return null
         }
-        BitmapDrawable(resources, bitmap).apply { setBounds(0, 0, fittedWidth, displayedHeight) }
+        BitmapDrawable(resources, bitmap).apply { setBounds(0, 0, displayedWidth, displayedHeight) }
     } catch (_: OutOfMemoryError) {
-        hidden
+        null
     }
+}
+
+
+internal fun fitArticleImage(width: Int, height: Int, maxWidth: Int, maxHeight: Int): Pair<Int, Int> {
+    val scale = minOf(1.0, maxWidth.toDouble() / width, maxHeight.toDouble() / height)
+    return (width * scale).roundToInt().coerceAtLeast(1) to (height * scale).roundToInt().coerceAtLeast(1)
 }

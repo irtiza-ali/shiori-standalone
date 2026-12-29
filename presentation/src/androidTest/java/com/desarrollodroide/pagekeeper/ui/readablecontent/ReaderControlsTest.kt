@@ -105,11 +105,12 @@ class ReaderControlsTest {
 
         rule.onNodeWithContentDescription("Reader font size").performClick()
         rule.onNodeWithText("Reader style").assertIsDisplayed()
+        rule.onNodeWithText("Font").assertDoesNotExist()
         article.assertIsDisplayed()
         rule.onNodeWithText("Sepia").performClick()
         rule.onNodeWithContentDescription("Larger text").performClick()
         rule.onNodeWithText("115%").assertIsDisplayed()
-        rule.onNodeWithContentDescription("Close font size").performClick()
+        rule.onNodeWithContentDescription("Close reader style").performClick()
 
         tools.performClick()
         rule.onNodeWithText("Science").performClick()

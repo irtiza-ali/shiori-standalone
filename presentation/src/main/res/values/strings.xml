@@ -62,4 +62,8 @@
     <string name="backup_import_replace">Replace…</string>
     <string name="library_download_queued">Library downloads queued</string>
     <string name="library_download_failed">Could not queue library downloads</string>
+    <plurals name="bookmark_annotation_count">
+        <item quantity="one">%d annotation</item>
+        <item quantity="other">%d annotations</item>
+    </plurals>
 </resources>

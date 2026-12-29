@@ -44,7 +44,7 @@ unfinished articles in the order you last read them.
 
 Tap the article text to show or hide the reader controls. From there you can
 manage tags, find text, share the link, or open the original page. Tap the font
-button to open **Reader style** and adjust text size, background, system font,
+button to open **Reader style** and adjust text size, background,
 line spacing, paragraph spacing, margins, and image visibility while the
 article stays visible. The controls also show the word count and estimated
 reading time. Use the reader’s Back button or Android’s Back gesture to return to the

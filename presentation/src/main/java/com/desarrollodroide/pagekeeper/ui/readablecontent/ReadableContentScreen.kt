@@ -69,6 +69,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import com.desarrollodroide.pagekeeper.extensions.shareText
+import com.desarrollodroide.pagekeeper.extensions.isRTLText
 
 @RequiresApi(Build.VERSION_CODES.N)
 @OptIn(ExperimentalMaterial3Api::class)
@@ -76,32 +77,43 @@ import com.desarrollodroide.pagekeeper.extensions.shareText
 fun ReadableContentScreen(
     readableContentViewModel: ReadableContentViewModel,
     onBack: () -> Unit,
-    bookmarkUrl: String,
     bookmarkId: Int,
     openUrlInBrowser: (String) -> Unit,
-    bookmarkTitle: String,
-    isRtl: Boolean,
  ) {
     BackHandler { onBack() }
 
-    LaunchedEffect(bookmarkId, bookmarkUrl) {
+    LaunchedEffect(bookmarkId) {
         readableContentViewModel.load(bookmarkId)
     }
 
     val context = LocalContext.current
     val offlineArticle = readableContentViewModel.offlineArticle.collectAsState().value
     val bookmark by readableContentViewModel.bookmark.collectAsStateWithLifecycle()
+    val bookmarkLoaded by readableContentViewModel.bookmarkLoaded.collectAsStateWithLifecycle()
+    val current = bookmark?.takeIf { it.id == bookmarkId }
     val savedHtml = offlineArticle?.html
-    if (savedHtml != null) {
-        bookmark?.takeIf { it.id == bookmarkId }?.let {
-            StandaloneArticle(savedHtml, it, isRtl, readableContentViewModel, onBack, openUrlInBrowser)
+    if (savedHtml != null && current != null) {
+        val isRtl = current.title.isRTLText() || current.excerpt.isRTLText()
+        StandaloneArticle(savedHtml, current, isRtl, readableContentViewModel, onBack, openUrlInBrowser)
+        return
+    }
+
+    if (bookmarkLoaded && current == null) {
+        CompactScreenHeader(title = "Bookmark unavailable", onBack = onBack)
+        return
+    }
+
+    if (current == null || offlineArticle == null) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(Modifier.size(24.dp))
         }
         return
     }
 
+    val bookmarkUrl = current.url
     val header: @Composable () -> Unit = {
         TopSection(
-            title = bookmarkTitle,
+            title = current.title,
             url = bookmarkUrl,
             onClick = { openUrlInBrowser(bookmarkUrl) },
         )
@@ -135,10 +147,7 @@ fun ReadableContentScreen(
                 contentPadding = PaddingValues(top = 8.dp, bottom = 16.dp),
             ) {
                 item { header() }
-                item {
-                    if (offlineArticle != null) offlineControls()
-                    else CircularProgressIndicator(Modifier.padding(16.dp).size(24.dp))
-                }
+                item { offlineControls() }
             }
 
         }

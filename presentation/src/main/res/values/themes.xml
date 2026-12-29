@@ -3,4 +3,13 @@
 
     <style name="Theme.Shiori" parent="android:Theme.Material.Light.NoActionBar"/>
 
+    <style name="Theme.Shiori.Starting.Base" parent="Theme.Shiori">
+        <item name="android:windowBackground">@drawable/shiori_start_window</item>
+        <item name="android:statusBarColor">@android:color/black</item>
+        <item name="android:navigationBarColor">@android:color/black</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+
+    <style name="Theme.Shiori.Starting" parent="Theme.Shiori.Starting.Base" />
+
 </resources>

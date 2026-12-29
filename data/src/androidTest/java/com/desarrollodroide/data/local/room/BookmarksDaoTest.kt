@@ -8,6 +8,8 @@ import com.desarrollodroide.data.local.room.entity.BookmarkEntity
 import com.desarrollodroide.data.local.room.entity.BookmarkHtmlEntity
 import com.desarrollodroide.data.local.room.entity.BookmarkWithTags
 import com.desarrollodroide.data.local.room.entity.TagEntity
+import com.desarrollodroide.data.local.room.entity.toEntity
+import com.desarrollodroide.model.BookmarkAnnotation
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -49,6 +51,32 @@ class BookmarksDaoTest {
             dao.deleteBookmarkById(1)
             assertNull(db.bookmarkHtmlDao().getBookmarkHtml(1))
             assertEquals(1, db.tagDao().countBookmarksWithTag(reading.id))
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun pagingShowsTheAnnotationCountForEachBookmark() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(
+            InstrumentationRegistry.getInstrumentation().targetContext, BookmarksDatabase::class.java,
+        ).build()
+        try {
+            val dao = db.bookmarksDao()
+            dao.insertAll(listOf(bookmark(1), bookmark(2)))
+            val annotations = db.annotationsDao()
+            annotations.insert(BookmarkAnnotation(bookmarkId = 1, note = "First").toEntity())
+            val secondId = annotations.insert(BookmarkAnnotation(bookmarkId = 1, note = "Second").toEntity())
+
+            suspend fun counts(): Map<Int, Int> {
+                val page = dao.getFilteredPagingBookmarks("", emptyList(), false, false, null)
+                    .load(PagingSource.LoadParams.Refresh(null, 30, false)) as PagingSource.LoadResult.Page
+                return page.data.associate { it.bookmark.id to it.annotationCount }
+            }
+
+            assertEquals(mapOf(2 to 0, 1 to 2), counts())
+            annotations.delete(secondId, 1)
+            assertEquals(mapOf(2 to 0, 1 to 1), counts())
         } finally {
             db.close()
         }
