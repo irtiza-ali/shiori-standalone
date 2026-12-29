@@ -40,9 +40,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material.icons.outlined.CloudUpload
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Sell
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -52,15 +49,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.InputChipDefaults
-import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
-import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -68,11 +61,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.drawOutline
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.platform.LocalDensity
@@ -259,61 +248,6 @@ private fun CollapsingLibraryHero(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-            }
-        }
-        return@Box
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .wrapContentHeight(align = Alignment.Bottom, unbounded = true)
-                .padding(start = 20.dp, end = 20.dp, top = 8.dp)
-                .graphicsLayer { alpha = 1f - (state?.collapsedFraction ?: 0f) },
-        ) {
-            Text(
-                text = narrowing.overline,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 1.6.sp,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            if (bookmarkCount == null) {
-                // Room has not answered yet. A word rather than a zero, so a full library never
-                // flashes as empty.
-                Text(
-                    text = "Library",
-                    style = heroNumberStyle(),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                )
-            } else {
-                Row(
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Text(
-                        text = NumberFormat.getIntegerInstance().format(bookmarkCount),
-                        style = heroNumberStyle(),
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                    )
-                    Column(modifier = Modifier.padding(bottom = 8.dp)) {
-                        Text(
-                            text = if (bookmarkCount == 1) "bookmark" else "bookmarks",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Black,
-                            fontSize = 24.sp,
-                            letterSpacing = (-0.5).sp,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        if (narrowing.note != null) {
-                            Text(
-                                text = narrowing.note,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
             }
         }
     }

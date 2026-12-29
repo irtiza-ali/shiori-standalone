@@ -122,6 +122,8 @@ private fun HighlightSwatches(
 @Composable
 internal fun AnnotationNoteCard(
     annotation: BookmarkAnnotation?,
+    draft: String,
+    onDraftChange: (String) -> Unit,
     articleSurface: Color,
     background: ReaderBackground,
     maxHeight: Dp,
@@ -132,7 +134,6 @@ internal fun AnnotationNoteCard(
     modifier: Modifier = Modifier,
     saving: Boolean = false,
 ) {
-    var draft by rememberSaveable(annotation?.id) { mutableStateOf(annotation?.note.orEmpty()) }
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(focus) {
@@ -158,7 +159,7 @@ internal fun AnnotationNoteCard(
             }
             TextField(
                 value = draft,
-                onValueChange = { draft = it },
+                onValueChange = onDraftChange,
                 modifier = Modifier.fillMaxWidth().focusRequester(focus),
                 label = { Text("Note") },
                 minLines = 2,

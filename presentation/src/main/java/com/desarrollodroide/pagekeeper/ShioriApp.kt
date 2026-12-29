@@ -2,6 +2,8 @@ package com.desarrollodroide.pagekeeper
 
 import android.app.Application
 import android.util.Log
+import com.desarrollodroide.data.helpers.CrashHandler
+import com.desarrollodroide.data.local.preferences.SettingsPreferenceDataSource
 import com.desarrollodroide.data.local.room.dao.BookmarksDao
 import com.desarrollodroide.data.website.BookmarkThumbnails
 import kotlinx.coroutines.CoroutineScope
@@ -22,6 +24,8 @@ class ShioriApplication : Application() {
             androidContext(this@ShioriApplication)
             modules(appModule(), presenterModule(), dataModule(), databaseModule())
         }
+        val preferences: SettingsPreferenceDataSource by inject()
+        CrashHandler.create(preferences)
         val thumbnails: BookmarkThumbnails by inject()
         val bookmarks: BookmarksDao by inject()
         CoroutineScope(Dispatchers.IO).launch {

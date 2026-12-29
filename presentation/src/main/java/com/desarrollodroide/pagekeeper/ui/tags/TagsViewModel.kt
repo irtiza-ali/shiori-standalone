@@ -9,8 +9,6 @@ import com.desarrollodroide.data.repository.LocalBookmarkLibrary
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -18,7 +16,7 @@ class TagsViewModel(
     private val localLibrary: LocalBookmarkLibrary,
 ) : ViewModel() {
     val tags = localLibrary.getLocalTags()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn<List<Tag>?>(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** One-shot message for failures that should not blank the list, e.g. a rejected rename. */
     private val _actionError = MutableStateFlow<String?>(null)

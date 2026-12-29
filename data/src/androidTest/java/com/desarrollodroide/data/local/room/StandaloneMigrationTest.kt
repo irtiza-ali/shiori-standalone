@@ -33,7 +33,11 @@ class StandaloneMigrationTest {
     @Test
     fun versionTwelveAddsAnnotationsWithoutChangingTheArticle() = checkUpgradeFrom(12)
 
-    private fun checkUpgradeFrom(version: Int) = runBlocking {
+    @Test
+    fun migrationLeavesOversizedLegacyCopiesIntactAndOpensTheLibrary() = checkUpgradeFrom(11, oversized = true)
+
+    private fun checkUpgradeFrom(version: Int, oversized: Boolean = false) = runBlocking {
+        val html = if (oversized) "<p>" + "x".repeat(4 * 1024 * 1024) + "</p>" else "<p>Saved article</p>"
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val file = File.createTempFile("migration-v$version-", ".db", context.cacheDir)
         try {
@@ -67,7 +71,10 @@ class StandaloneMigrationTest {
                 db.execSQL("INSERT INTO bookmark_tag_cross_ref VALUES (99, 2)")
                 db.execSQL("INSERT INTO bookmark_tag_cross_ref VALUES (10, 99)")
                 db.execSQL("INSERT INTO bookmark_html VALUES (99, 'https://example.com/orphan', '<p>Orphan</p>')")
-                db.execSQL("INSERT INTO bookmark_html VALUES (10, 'HTTPS://WWW.Example.com:443/old#heading', '<p>Saved article</p>')")
+                db.execSQL(
+                    "INSERT INTO bookmark_html VALUES (10, 'HTTPS://WWW.Example.com:443/old#heading', ?)",
+                    arrayOf(html),
+                )
                 if (version >= 8) db.execSQL("ALTER TABLE bookmarks ADD COLUMN metadataKey TEXT")
                 if (version >= 9) db.execSQL("ALTER TABLE bookmarks ADD COLUMN articleRequestKey TEXT")
                 if (version >= 10) {
@@ -119,10 +126,19 @@ class StandaloneMigrationTest {
                     migrated.tagDao().observeTagsWithCounts().first().associate { it.name to it.nBookmarks },
                 )
                 assertEquals(emptyList<Any>(), migrated.annotationsDao().observe(10).first())
-                assertEquals(2, bookmark.bookmark.wordCount)
+                assertEquals(if (oversized) 0 else 2, bookmark.bookmark.wordCount)
                 assertEquals(0f, bookmark.bookmark.readingProgress, 0f)
                 assertNull(bookmark.bookmark.lastReadAt)
-                assertEquals("<p>Saved article</p>", migrated.bookmarkHtmlDao().getBookmarkHtml(10)?.readableContentHtml)
+                if (oversized) {
+                    migrated.openHelper.readableDatabase.query(
+                        "SELECT length(readableContentHtml) FROM bookmark_html WHERE id = 10",
+                    ).use { cursor ->
+                        check(cursor.moveToFirst())
+                        assertEquals(html.length, cursor.getInt(0))
+                    }
+                } else {
+                    assertEquals(html, migrated.bookmarkHtmlDao().getBookmarkHtml(10)?.readableContentHtml)
+                }
             } finally {
                 migrated.close()
             }

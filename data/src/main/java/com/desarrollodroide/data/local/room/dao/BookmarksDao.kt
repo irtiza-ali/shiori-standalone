@@ -26,15 +26,14 @@ private const val BOOKMARK_FILTER = """
                 SELECT 1 FROM bookmark_tag_cross_ref
                 WHERE bookmark_tag_cross_ref.bookmarkId = bookmarks.id
                 AND bookmark_tag_cross_ref.tagId = :hiddenTagId)
-            WHEN :filterByTags THEN EXISTS (
+            ELSE (:hiddenTagId IS NULL OR NOT EXISTS (
                 SELECT 1 FROM bookmark_tag_cross_ref
                 WHERE bookmark_tag_cross_ref.bookmarkId = bookmarks.id
-                AND bookmark_tag_cross_ref.tagId IN (:tagIds))
-            WHEN :hiddenTagId IS NULL THEN 1
-            ELSE NOT EXISTS (
+                AND bookmark_tag_cross_ref.tagId = :hiddenTagId))
+            AND (NOT :filterByTags OR EXISTS (
                 SELECT 1 FROM bookmark_tag_cross_ref
                 WHERE bookmark_tag_cross_ref.bookmarkId = bookmarks.id
-                AND bookmark_tag_cross_ref.tagId = :hiddenTagId)
+                AND bookmark_tag_cross_ref.tagId IN (:tagIds)))
         END
         AND (NOT :continueReading OR (has_content = 1 AND reading_progress > 0.01 AND reading_progress < 0.99))
 """

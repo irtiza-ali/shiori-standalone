@@ -129,6 +129,7 @@ class LibraryBackup(
                         val annotationKeys = if (!replace && source.bookmarks.any { it.annotations.isNotEmpty() }) {
                             annotations.getAll().mapTo(mutableSetOf()) { it.identity() }
                         } else mutableSetOf()
+                        val restoredCounts = mutableMapOf<BookmarkAnnotationEntity, Int>()
                         val pendingAnnotations = mutableListOf<BookmarkAnnotationEntity>()
                         val pendingRows = mutableListOf<BookmarkWithTags>()
                         val pendingArticles = mutableMapOf<Int, BookmarkHtmlEntity>()
@@ -181,9 +182,21 @@ class LibraryBackup(
                             val withTags = BookmarkWithTags(row, allTags)
                             pendingRows += withTags
                             if (article != null) pendingArticles[id] = BookmarkHtmlEntity(id, row.url, article)
+                            val countsInRecord = mutableMapOf<BookmarkAnnotationEntity, Int>()
                             incoming.annotations.forEach { annotation ->
                                 val entity = annotation.copy(id = 0, bookmarkId = id).toEntity()
-                                if (replace || annotationKeys.add(entity.identity())) pendingAnnotations += entity
+                                val identity = entity.identity()
+                                val shouldInsert = if (replace) {
+                                    // Preserve repeated notes in one record, while coalescing
+                                    // copies of that record imported under the same URL.
+                                    val count = countsInRecord.getOrDefault(identity, 0) + 1
+                                    countsInRecord[identity] = count
+                                    if (count > restoredCounts.getOrDefault(identity, 0)) {
+                                        restoredCounts[identity] = count
+                                        true
+                                    } else false
+                                } else annotationKeys.add(identity)
+                                if (shouldInsert) pendingAnnotations += entity
                             }
                             if (pendingRows.size >= 200) flush()
                             byUrl[key] = withTags

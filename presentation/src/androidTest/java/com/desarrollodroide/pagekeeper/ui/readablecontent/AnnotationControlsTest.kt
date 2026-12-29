@@ -6,10 +6,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -41,11 +43,14 @@ class AnnotationControlsTest {
         rule.setContent {
             ShioriTheme {
                 var annotation by remember { mutableStateOf(passage) }
-                var editing by remember { mutableStateOf(false) }
+                var editing by rememberSaveable { mutableStateOf(false) }
+                var draft by rememberSaveable { mutableStateOf("") }
                 Column {
                     if (editing) {
                         AnnotationNoteCard(
                             annotation = annotation,
+                            draft = draft,
+                            onDraftChange = { draft = it },
                             articleSurface = Color.White,
                             background = ReaderBackground.PAPER,
                             maxHeight = 380.dp,
@@ -69,7 +74,10 @@ class AnnotationControlsTest {
                                 annotation = annotation.copy(color = it)
                                 current = annotation
                             },
-                            onEdit = { editing = true },
+                            onEdit = {
+                                draft = annotation.note.orEmpty()
+                                editing = true
+                            },
                             onCopy = {},
                             onRemove = {},
                         )
@@ -88,6 +96,36 @@ class AnnotationControlsTest {
         rule.onNodeWithContentDescription("Edit note").performClick()
         rule.onNodeWithContentDescription("Delete note").performClick()
         rule.runOnIdle { assertEquals(null, current.note) }
+    }
+
+    @Test
+    fun draftSurvivesRestorationWhileTheNoteReloads() {
+        val noteLoaded = mutableStateOf(true)
+        val restoration = StateRestorationTester(rule)
+        restoration.setContent {
+            ShioriTheme {
+                var draft by rememberSaveable { mutableStateOf("Saved note") }
+                if (noteLoaded.value) {
+                    AnnotationNoteCard(
+                        annotation = passage.copy(note = "Saved note"),
+                        draft = draft,
+                        onDraftChange = { draft = it },
+                        articleSurface = Color.White,
+                        background = ReaderBackground.PAPER,
+                        maxHeight = 380.dp,
+                        onColor = {},
+                        onSave = {},
+                        onRemoveNote = {},
+                        onClose = {},
+                    )
+                }
+            }
+        }
+        rule.onNode(hasSetTextAction()).performTextReplacement("Unsaved revision")
+        rule.runOnIdle { noteLoaded.value = false }
+        restoration.emulateSavedInstanceStateRestore()
+        rule.runOnIdle { noteLoaded.value = true }
+        rule.onNodeWithText("Unsaved revision").assertIsDisplayed()
     }
 
     @Test

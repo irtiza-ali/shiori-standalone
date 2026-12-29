@@ -4,6 +4,7 @@ import com.desarrollodroide.data.website.ArticleDownloadState
 import com.desarrollodroide.data.repository.LocalBookmarkLibrary
 import com.desarrollodroide.data.website.OfflineArticles
 import com.desarrollodroide.data.website.OfflineArticleState
+import androidx.lifecycle.ViewModelStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
@@ -77,5 +78,34 @@ class ReadableContentLoadTest {
         model.flushReadingPosition(1, url)
         testScheduler.runCurrent()
         verify(offline).updateReadingPosition(1, url, 0.3f)
+    }
+
+    @Test
+    fun `clearing the navigation entry saves the latest pending progress`() = runTest(dispatcher) {
+        val offline = mock<OfflineArticles>()
+        val library = mock<LocalBookmarkLibrary>()
+        whenever(library.getLocalTags()).thenReturn(flowOf(emptyList()))
+        val model = ReadableContentViewModel(offline, library)
+        val store = ViewModelStore().apply { put("reader", model) }
+        val url = "https://example.com/article"
+        model.updateReadingPosition(1, url, 0.3f)
+        model.updateReadingPosition(1, url, 0.5f)
+        store.clear()
+        testScheduler.runCurrent()
+
+        verify(offline, never()).updateReadingPosition(1, url, 0.3f)
+        verify(offline).updateReadingPosition(1, url, 0.5f)
+    }
+
+    @Test
+    fun `a failed download enqueue reports an error without throwing`() = runTest(dispatcher) {
+        val offline = mock<OfflineArticles>()
+        whenever(offline.download(1)).thenThrow(IllegalStateException("WorkManager unavailable"))
+        val library = mock<LocalBookmarkLibrary>()
+        whenever(library.getLocalTags()).thenReturn(flowOf(emptyList()))
+        val model = ReadableContentViewModel(offline, library)
+        model.downloadArticle(1)
+        testScheduler.runCurrent()
+        assertEquals(true, model.downloadError.value)
     }
 }

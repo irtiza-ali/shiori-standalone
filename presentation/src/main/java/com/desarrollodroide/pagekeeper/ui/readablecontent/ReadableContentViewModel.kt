@@ -17,7 +17,6 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 
 @OptIn(FlowPreview::class)
 class ReadableContentViewModel(
@@ -35,6 +34,8 @@ class ReadableContentViewModel(
     val libraryTags = library.getLocalTags()
     private val _tagError = MutableStateFlow(false)
     val tagError = _tagError.asStateFlow()
+    private val _downloadError = MutableStateFlow(false)
+    val downloadError = _downloadError.asStateFlow()
 
     private val pendingPosition = MutableStateFlow<ReadingPosition?>(null)
     private val positionWrites = Mutex()
@@ -49,7 +50,20 @@ class ReadableContentViewModel(
     }
 
     fun downloadArticle(id: Int) {
-        viewModelScope.launch { offlineArticles.download(id) }
+        viewModelScope.launch {
+            try {
+                offlineArticles.download(id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("ReadableContent", "Could not queue article download", e)
+                _downloadError.value = true
+            }
+        }
+    }
+
+    fun clearDownloadError() {
+        _downloadError.value = false
     }
 
     fun load(bookmarkId: Int) {
@@ -76,14 +90,20 @@ class ReadableContentViewModel(
 
     fun flushReadingPosition(id: Int, url: String) {
         val position = pendingPosition.value?.takeIf { it.id == id && it.url == url } ?: return
-        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            withContext(NonCancellable) { savePosition(position, flush = true) }
+        // This one Room write may finish after the navigation entry is destroyed.
+        viewModelScope.launch(NonCancellable, start = CoroutineStart.UNDISPATCHED) {
+            savePosition(position)
         }
     }
 
-    private suspend fun savePosition(position: ReadingPosition, flush: Boolean = false) {
+    override fun onCleared() {
+        pendingPosition.value?.let { flushReadingPosition(it.id, it.url) }
+        super.onCleared()
+    }
+
+    private suspend fun savePosition(position: ReadingPosition) {
         positionWrites.withLock {
-            if (lastSavedPosition === position || (!flush && pendingPosition.value != position)) return
+            if (lastSavedPosition === position || pendingPosition.value !== position) return
             try {
                 offlineArticles.updateReadingPosition(position.id, position.url, position.progress)
                 lastSavedPosition = position

@@ -83,13 +83,16 @@ class FeedViewModel(
     val compactView: StateFlow<Boolean> = settingsPreferenceDataSource.compactViewFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
-    val tagToHide: StateFlow<Tag?> = combine(
+    private val hiddenTagPreference = combine(
         settingsPreferenceDataSource.hideTagFlow, _tagsState,
     ) { hidden, state ->
         val tags = state.data
         if (tags != null) tags.firstOrNull { it.id == hidden?.id }
         else hidden
-    }.onEach { if (it == null) showOnlyHiddenTag.value = false }
+    }.onEach { if (it == null) resetHiddenTagView() }
+        .distinctUntilChanged().shareIn(viewModelScope, SharingStarted.Eagerly, replay = 1)
+
+    val tagToHide: StateFlow<Tag?> = hiddenTagPreference
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val selectedTags: StateFlow<List<Tag>> = combine(
@@ -102,14 +105,14 @@ class FeedViewModel(
 
     val continueReading = MutableStateFlow(false)
 
-    val hasInProgressArticles = tagToHide.flatMapLatest { hidden ->
+    val hasInProgressArticles = hiddenTagPreference.flatMapLatest { hidden ->
         localLibrary.countBookmarks(emptyList(), "", false, hidden?.id, continueReading = true)
     }.map { it > 0 }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     private val feedFilter = combine(
         selectedTags.map { tags -> tags.map { it.id }.sorted() }.distinctUntilChanged(),
         showOnlyHiddenTag,
-        tagToHide.map { it?.id }.distinctUntilChanged(),
+        hiddenTagPreference.map { it?.id }.distinctUntilChanged(),
         debouncedQuery,
         continueReading,
     ) { tagIds, showOnlyHidden, hiddenTagId, query, inProgress ->
@@ -282,7 +285,7 @@ class FeedViewModel(
      * The hidden-tag view ignores the selection, so it is turned off too.
      */
     fun showOnlyTag(tag: Tag) {
-        showOnlyHiddenTag.value = false
+        resetHiddenTagView()
         viewModelScope.launch {
             settingsPreferenceDataSource.setSelectedCategories(listOf(tag.id.toString()))
         }
@@ -292,8 +295,13 @@ class FeedViewModel(
     fun clearFilters() {
         continueReading.value = false
         clearSearch()
-        showOnlyHiddenTag.value = false
+        resetHiddenTagView()
         resetTags()
+    }
+
+    private fun resetHiddenTagView() {
+        showOnlyHiddenTag.value = false
+        selectedOptionIndex.value = 0
     }
 
     fun resetTags() {

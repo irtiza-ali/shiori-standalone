@@ -87,6 +87,14 @@ fun ReadableContentScreen(
     }
 
     val context = LocalContext.current
+    val downloadError by readableContentViewModel.downloadError.collectAsStateWithLifecycle()
+    LaunchedEffect(downloadError) {
+        if (downloadError) {
+            Toast.makeText(context, "Could not queue article download", Toast.LENGTH_SHORT).show()
+            readableContentViewModel.clearDownloadError()
+        }
+    }
+
     val offlineArticle = readableContentViewModel.offlineArticle.collectAsState().value
     val bookmark by readableContentViewModel.bookmark.collectAsStateWithLifecycle()
     val bookmarkLoaded by readableContentViewModel.bookmarkLoaded.collectAsStateWithLifecycle()
@@ -186,6 +194,7 @@ private fun StandaloneArticle(
     var showAnnotations by rememberSaveable(bookmarkId) { mutableStateOf(false) }
     var highlightId by rememberSaveable(bookmarkId) { mutableStateOf<Long?>(null) }
     var editingNote by rememberSaveable(bookmarkId) { mutableStateOf<Long?>(null) }
+    var noteDraft by rememberSaveable(bookmarkId) { mutableStateOf("") }
     val activeHighlight = annotations.firstOrNull { it.id == highlightId }
     val noteAnnotation = annotations.firstOrNull { it.id == editingNote }
     val noteCardOpen = editingNote == 0L || noteAnnotation != null
@@ -207,9 +216,20 @@ private fun StandaloneArticle(
         context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(bookmark.title, text))
     }
 
+    fun openNote(id: Long, note: String? = null) {
+        noteDraft = note.orEmpty()
+        editingNote = id
+    }
+
     fun closeNote() {
         keyboard?.hide()
         editingNote = null
+        noteDraft = ""
+    }
+
+    fun leaveArticle() {
+        viewModel.flushReadingPosition(bookmarkId, url)
+        onBack()
     }
 
     fun changeColor(id: Long, color: HighlightColor) = annotationAction {
@@ -217,8 +237,12 @@ private fun StandaloneArticle(
         preferences.setLastHighlightColor(color)
     }
 
-    BackHandler(enabled = noteCardOpen || activeHighlight != null) {
-        if (noteCardOpen) closeNote() else highlightId = null
+    BackHandler {
+        when {
+            editingNote != null -> closeNote()
+            activeHighlight != null -> highlightId = null
+            else -> leaveArticle()
+        }
     }
 
     DisposableEffect(bookmarkId, url) {
@@ -274,7 +298,7 @@ private fun StandaloneArticle(
                             highlightId = id
                         }
                     },
-                    onSelection = { selection, openNote ->
+                    onSelection = { selection, editNote ->
                         annotationAction {
                             val color = preferences.lastHighlightColor.first()
                             val id = annotationRepository.create(
@@ -288,7 +312,7 @@ private fun StandaloneArticle(
                             controlsVisible = false
                             search.updateQuery("")
                             highlightId = id
-                            if (openNote) editingNote = id
+                            if (editNote) openNote(id)
                         }
                     },
                 )
@@ -304,7 +328,7 @@ private fun StandaloneArticle(
                 onReaderStyle = { change -> scope.launch { preferences.updateReaderStyle(change) } },
                 onFontSize = { size -> scope.launch { preferences.setReaderFontSize(size) } },
                 onTags = { showTags = true },
-                onBack = onBack,
+                onBack = ::leaveArticle,
                 onShare = { context.shareText(url) },
                 onOpenOriginal = { openOriginal(url) },
                 annotationCount = annotations.size,
@@ -321,7 +345,7 @@ private fun StandaloneArticle(
                     articleSurface = articleColors.surface,
                     background = style.background,
                     onColor = { changeColor(activeHighlight.id, it) },
-                    onEdit = { editingNote = activeHighlight.id },
+                    onEdit = { openNote(activeHighlight.id, activeHighlight.note) },
                     onCopy = { copyText(activeHighlight.quote.orEmpty()) },
                     onRemove = {
                         annotationAction {
@@ -340,6 +364,8 @@ private fun StandaloneArticle(
             ) {
                 AnnotationNoteCard(
                     annotation = noteAnnotation,
+                    draft = noteDraft,
+                    onDraftChange = { noteDraft = it },
                     articleSurface = articleColors.surface,
                     background = style.background,
                     maxHeight = (maxHeight * 0.62f).coerceIn(180.dp, 420.dp),
@@ -384,7 +410,7 @@ private fun StandaloneArticle(
             onNewNote = {
                 showAnnotations = false
                 highlightId = null
-                editingNote = 0L
+                openNote(0L)
             },
             onShare = { context.shareText(annotationMarkdown(bookmark.title, url, annotations)) },
             onCopy = { copyText(annotationMarkdown(bookmark.title, url, annotations)) },
@@ -400,7 +426,7 @@ private fun StandaloneArticle(
             onEdit = { id ->
                 showAnnotations = false
                 highlightId = annotations.firstOrNull { it.id == id && it.isHighlight }?.id
-                editingNote = id
+                openNote(id, annotations.firstOrNull { it.id == id }?.note)
             },
             onDelete = { id -> annotationAction { annotationRepository.delete(id, bookmarkId) } },
         )

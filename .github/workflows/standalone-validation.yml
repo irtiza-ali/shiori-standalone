@@ -83,7 +83,7 @@ jobs:
           disable-animations: true
           script: >-
             ./gradlew :presentation:connectedDebugAndroidTest
-            -Pandroid.testInstrumentationRunnerArguments.class=com.desarrollodroide.pagekeeper.ui.SearchFieldTest,com.desarrollodroide.pagekeeper.ui.feed.BookmarkItemLayoutTest,com.desarrollodroide.pagekeeper.ui.feed.CardHeightTest,com.desarrollodroide.pagekeeper.ui.AdaptiveLayoutTest,com.desarrollodroide.pagekeeper.ui.feed.FeedCardActionsTest#appendingBookmarksKeepsTheVisiblePage,com.desarrollodroide.pagekeeper.ui.settings.SwitchOptionTest,com.desarrollodroide.pagekeeper.ui.readablecontent.NativeArticleTextTest,com.desarrollodroide.pagekeeper.ui.readablecontent.ReaderControlsTest,com.desarrollodroide.pagekeeper.ui.readablecontent.AnnotationControlsTest
+            -Pandroid.testInstrumentationRunnerArguments.class=com.desarrollodroide.pagekeeper.ui.SearchFieldTest,com.desarrollodroide.pagekeeper.ui.feed.BookmarkItemLayoutTest,com.desarrollodroide.pagekeeper.ui.feed.CardHeightTest,com.desarrollodroide.pagekeeper.ui.AdaptiveLayoutTest,com.desarrollodroide.pagekeeper.ui.feed.FeedCardActionsTest#appendingBookmarksKeepsTheVisiblePage,com.desarrollodroide.pagekeeper.ui.settings.SwitchOptionTest,com.desarrollodroide.pagekeeper.ui.readablecontent.NativeArticleTextTest,com.desarrollodroide.pagekeeper.ui.readablecontent.ReaderControlsTest,com.desarrollodroide.pagekeeper.ui.readablecontent.AnnotationControlsTest,com.desarrollodroide.pagekeeper.ui.bookmarkeditor.BookmarkEditorIdentityTest
       - uses: actions/upload-artifact@v4
         if: always()
         with:

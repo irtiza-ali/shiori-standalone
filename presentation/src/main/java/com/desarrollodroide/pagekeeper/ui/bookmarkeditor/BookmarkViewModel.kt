@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.stateIn
 import com.desarrollodroide.data.repository.DuplicateBookmarkException
 import com.desarrollodroide.data.repository.LocalBookmarkLibrary
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -47,11 +48,17 @@ class BookmarkViewModel(
     fun autoAddBookmark(
         url: String,
         title: String,
-    ): Deferred<Boolean> = autoAddJob ?: saveBookmark(
-        url = url,
-        title = title,
-        tags = emptyList(),
-    ).also { autoAddJob = it }
+    ): Deferred<Boolean> {
+        if (!isPlausibleBookmarkUrl(url)) {
+            saveErrorMessage = "That does not look like a link"
+            return CompletableDeferred(false)
+        }
+        return autoAddJob ?: saveBookmark(
+            url = normalizeBookmarkUrl(url),
+            title = title,
+            tags = emptyList(),
+        ).also { autoAddJob = it }
+    }
 
     fun saveBookmark(url: String, title: String, tags: List<Tag>) = save {
         localLibrary.add(Bookmark(url = url, title = title, tags = tags))

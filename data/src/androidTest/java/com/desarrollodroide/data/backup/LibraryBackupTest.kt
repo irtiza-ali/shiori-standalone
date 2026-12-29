@@ -49,7 +49,8 @@ class LibraryBackupTest {
                 ),
                 BookmarkAnnotation(bookmarkId = 0, note = "Standalone"),
             )
-            val source = PortableLibrary(listOf(PortableBookmark(url, article = "<p>Saved article</p>", annotations = annotations)))
+            val record = PortableBookmark(url, article = "<p>Saved article</p>", annotations = annotations)
+            val source = PortableLibrary(listOf(record, record.copy(url = "$url#duplicate", article = null)))
             fun encoded(format: BookmarkFileFormat) =
                 ByteArrayOutputStream().apply { BookmarkFiles.write(this, format, source) }.toByteArray()
             val json = backup.prepare { encoded(BookmarkFileFormat.JSON).inputStream() }

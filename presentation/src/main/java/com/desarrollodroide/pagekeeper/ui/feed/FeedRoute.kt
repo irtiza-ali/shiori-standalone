@@ -322,7 +322,7 @@ private fun AddTagsToSelectionDialog(
     onConfirm: (List<String>) -> Unit,
 ) {
     var text by remember { mutableStateOf("") }
-    val names = text.split(",").map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+    val names = text.split(",").map { it.trim() }.filter { it.isNotEmpty() }
 
     ShioriAlertDialog(
         onDismissRequest = onDismiss,

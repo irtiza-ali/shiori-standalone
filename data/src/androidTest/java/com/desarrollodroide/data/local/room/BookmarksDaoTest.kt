@@ -42,7 +42,9 @@ class BookmarksDaoTest {
             }
             assertPage(emptyList(), false, listOf(3, 1))
             assertPage(listOf(reading.id), false, listOf(1))
-            assertPage(emptyList(), true, listOf(2))
+            assertPage(listOf(hidden.id), false, emptyList())
+            assertPage(listOf(reading.id, hidden.id), false, listOf(1))
+            assertPage(listOf(reading.id), true, listOf(2))
 
             val article = BookmarkHtmlEntity(1, bookmark(1).url, "<p>Saved article</p>")
             db.bookmarkHtmlDao().insertOrUpdate(article)

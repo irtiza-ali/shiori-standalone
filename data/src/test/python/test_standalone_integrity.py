@@ -111,6 +111,30 @@ class StandaloneIntegrityTest(unittest.TestCase):
         self.assertEqual(db.execute("SELECT id, name FROM tags").fetchall(), [(2, "Reading")])
         self.assertEqual(db.execute("SELECT * FROM bookmark_tag_cross_ref").fetchall(), [(10, 2)])
 
+    def test_hidden_bookmarks_stay_excluded_during_search_and_tag_filtering(self):
+        predicate = re.search(r'private const val BOOKMARK_FILTER = """(.*?)"""', BOOKMARKS_DAO, re.S).group(1)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "library.db"
+            create_fixture(path, 13)
+            with closing(sqlite3.connect(path)) as db:
+                db.execute("INSERT INTO tags VALUES (3, 'Hidden', 0)")
+                db.execute("""
+                    INSERT INTO bookmarks (id, url, title, excerpt, author, created_at, modified_date,
+                        image_url, has_content, normalized_url)
+                    VALUES (11, 'https://example.test/hidden', 'Saved hidden', '', '', '', '', '', 1,
+                        'https://example.test/hidden')
+                """)
+                db.executemany("INSERT INTO bookmark_tag_cross_ref VALUES (?, ?)", [(11, 2), (11, 3)])
+                params = dict(searchText="Saved", tagIds=2, filterByTags=True, onlyHiddenTag=False,
+                              hiddenTagId=3, continueReading=False)
+                derived = " FROM bookmarks " + predicate
+                self.assertEqual(db.execute("SELECT id" + derived, params).fetchall(), [(10,)])
+                self.assertEqual(db.execute("SELECT count(*)" + derived, params).fetchone(), (1,))
+                params["tagIds"] = 3
+                self.assertEqual(db.execute("SELECT id" + derived, params).fetchall(), [])
+                params["onlyHiddenTag"] = True
+                self.assertEqual(db.execute("SELECT id" + derived, params).fetchall(), [(11,)])
+
     def test_upgrades_preserve_bookmarks_articles_and_tags(self):
         for version in (7, 8, 9, 10, 11, 12):
             with self.subTest(version=version), tempfile.TemporaryDirectory() as folder:

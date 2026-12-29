@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -28,7 +29,7 @@ fun BookmarkEditorScreen(
     bookmark: Bookmark,
     onBack: () -> Unit,
     windowInsets: WindowInsets = ScaffoldDefaults.contentWindowInsets,
-) {
+) = key(bookmark.id) {
     val bookmarkViewModel = koinViewModel<BookmarkViewModel>()
     // Rotating or unfolding recreates the activity. Without rememberSaveable the user loses
     // the url they pasted and every tag they picked, which is most of the work on this screen.

@@ -8,6 +8,7 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
+import com.desarrollodroide.data.backup.BookmarkFiles
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.desarrollodroide.data.BuildConfig
 import com.desarrollodroide.data.local.room.dao.BookmarksDao
@@ -117,11 +118,13 @@ abstract class BookmarksDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE bookmarks ADD COLUMN reading_progress REAL NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE bookmarks ADD COLUMN last_read_at INTEGER")
                 db.compileStatement("UPDATE bookmarks SET word_count = ? WHERE id = ?").use { update ->
+                    // Keep oversized legacy copies intact and out of the CursorWindow.
                     db.query("""
                         SELECT h.id, h.readableContentHtml
                         FROM bookmark_html h JOIN bookmarks b ON h.id = b.id AND h.url = b.url
                         WHERE b.has_content = 1
-                    """.trimIndent()).use { rows ->
+                        AND length(CAST(h.readableContentHtml AS BLOB)) <= ?
+                    """.trimIndent(), arrayOf(BookmarkFiles.MAX_ARTICLE)).use { rows ->
                         while (rows.moveToNext()) {
                             update.bindLong(1, articleWordCount(rows.getString(1)).toLong())
                             update.bindLong(2, rows.getLong(0))

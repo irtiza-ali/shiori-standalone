@@ -70,7 +70,7 @@ class BookmarkEditorActivity : ComponentActivity() {
             if (sharedUrl.isNotEmpty()) {
 
                 bookmarkViewModel.awaitDefaults()
-                if (bookmarkViewModel.autoAddBookmark) {
+                if (bookmarkViewModel.autoAddBookmark && isPlausibleBookmarkUrl(sharedUrl)) {
                     // Closing the activity ends the view model's scope, and the save with it.
                     if (bookmarkViewModel.autoAddBookmark(sharedUrl, title).await()) {
                         Toast.makeText(this@BookmarkEditorActivity, "Bookmark saved", Toast.LENGTH_LONG).show()

@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,11 +23,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -38,7 +34,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.Delete
@@ -50,24 +45,18 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -78,16 +67,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawOutline
-import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -95,9 +76,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.desarrollodroide.model.Tag
 import com.desarrollodroide.pagekeeper.ui.components.ContentMaxWidth
@@ -109,7 +88,6 @@ import com.desarrollodroide.pagekeeper.ui.feed.item.KeyedMonogram
 import com.desarrollodroide.pagekeeper.ui.theme.ShioriTheme
 import com.desarrollodroide.pagekeeper.ui.theme.keyedColors
 import kotlinx.coroutines.launch
-import java.text.NumberFormat
 
 /**
  * Every tag, built for a server with hundreds of them: a search at the top, most used or A–Z, and
@@ -127,10 +105,10 @@ fun TagsScreen(
 ) {
     BackHandler { onBack() }
 
-    val tags by tagsViewModel.tags.collectAsStateWithLifecycle()
+    val loadedTags by tagsViewModel.tags.collectAsStateWithLifecycle()
+    val tags = loadedTags.orEmpty()
     val actionError by tagsViewModel.actionError.collectAsStateWithLifecycle()
 
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val snackbarHostState = remember { SnackbarHostState() }
 
     var query by rememberSaveable { mutableStateOf("") }
@@ -157,9 +135,7 @@ fun TagsScreen(
                 query = query,
                 onQueryChange = { query = it },
                 showSearch = tags.isNotEmpty(),
-                canOpenTags = onOpenTag != null,
                 onBack = onBack,
-                scrollBehavior = scrollBehavior,
             )
         },
         floatingActionButton = {
@@ -193,7 +169,7 @@ fun TagsScreen(
         ) {
             TagsContent(
                 tags = tags,
-                isLoading = false,
+                isLoading = loadedTags == null,
                 loadError = null,
                 onRetry = {},
                 onRename = { tagBeingEdited = it },
@@ -262,9 +238,7 @@ private fun TagsHeader(
     query: String,
     onQueryChange: (String) -> Unit,
     showSearch: Boolean,
-    canOpenTags: Boolean,
     onBack: () -> Unit,
-    scrollBehavior: TopAppBarScrollBehavior,
 ) {
     Column {
         CompactScreenHeader(title = "Tags", onBack = onBack)
@@ -279,181 +253,8 @@ private fun TagsHeader(
             }
         }
     }
-    return
-    val collapsedFraction = scrollBehavior.state.collapsedFraction
-    val decoration = MaterialShapes.Flower.toShape()
-    val decorationColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.14f)
-    val badgeShape = MaterialShapes.Clover4Leaf.toShape()
-
-    Surface(
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-        shape = RoundedCornerShape(bottomStart = 40.dp, bottomEnd = 40.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clipToBounds()
-                .drawBehind {
-                    val side = DecorationSize.toPx()
-                    val outline = decoration.createOutline(Size(side, side), layoutDirection, this)
-                    translate(
-                        left = size.width - side + DecorationOverhang.toPx(),
-                        top = -DecorationOverhang.toPx(),
-                    ) {
-                        drawOutline(outline, decorationColor)
-                    }
-                },
-        ) {
-            // Behind the column, so as it fades on collapse the search field covers it.
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .windowInsetsPadding(WindowInsets.statusBars)
-                    .padding(top = 26.dp, end = 26.dp)
-                    .size(76.dp)
-                    .graphicsLayer { alpha = 1f - collapsedFraction }
-                    .clip(badgeShape)
-                    .background(MaterialTheme.colorScheme.secondary),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Sell,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSecondary,
-                    modifier = Modifier.size(32.dp),
-                )
-            }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.statusBars)
-                    .padding(bottom = 20.dp),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(64.dp)
-                        .padding(horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    FilledIconButton(
-                        onClick = onBack,
-                        modifier = Modifier.size(48.dp),
-                        colors = IconButtonDefaults.filledIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                        ),
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                    Text(
-                        text = "Tags",
-                        modifier = Modifier
-                            .padding(start = 16.dp)
-                            .graphicsLayer { alpha = collapsedFraction },
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Black,
-                    )
-                }
-                CollapsingTagsHero(
-                    tagCount = tagCount,
-                    canOpenTags = canOpenTags,
-                    scrollBehavior = scrollBehavior,
-                )
-                if (showSearch) {
-                    Box(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
-                        TagSearchField(
-                            query = query,
-                            onQueryChange = onQueryChange,
-                            tagCount = tagCount,
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-                        )
-                    }
-                }
-            }
-        }
-    }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun CollapsingTagsHero(
-    tagCount: Int,
-    canOpenTags: Boolean,
-    scrollBehavior: TopAppBarScrollBehavior,
-) {
-    val density = LocalDensity.current
-    val expandedHeightPx = with(density) { HeroHeight.toPx() }
-    val state = scrollBehavior.state
-    SideEffect {
-        if (state.heightOffsetLimit != -expandedHeightPx) {
-            state.heightOffsetLimit = -expandedHeightPx
-        }
-    }
-    val visibleHeight: Dp = with(density) { (expandedHeightPx + state.heightOffset).coerceAtLeast(0f).toDp() }
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(visibleHeight)
-            .clipToBounds(),
-    ) {
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .wrapContentHeight(align = Alignment.Bottom, unbounded = true)
-                .padding(horizontal = 20.dp)
-                .graphicsLayer { alpha = 1f - state.collapsedFraction },
-        ) {
-            Text(
-                text = "YOUR TAGS",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 1.6.sp,
-                color = MaterialTheme.colorScheme.secondary,
-            )
-            Row(
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                // No "0 tags" in giant type while the first load runs; the body says what is going on.
-                Text(
-                    text = if (tagCount == 0) "Tags" else NumberFormat.getIntegerInstance().format(tagCount),
-                    style = heroNumberStyle(),
-                    maxLines = 1,
-                )
-                if (tagCount > 0) {
-                    Column(modifier = Modifier.padding(bottom = 8.dp)) {
-                        Text(
-                            text = if (tagCount == 1) "tag" else "tags",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Black,
-                            fontSize = 24.sp,
-                            letterSpacing = (-0.5).sp,
-                        )
-                        if (canOpenTags) {
-                            Text(
-                                text = "tap one to filter the library",
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun heroNumberStyle() = MaterialTheme.typography.displayLarge.copy(
-    fontSize = 76.sp,
-    lineHeight = 76.sp,
-    fontWeight = FontWeight.Black,
-    letterSpacing = (-3).sp,
-)
-
-/** What the tags screen shows: a spinner, the list, "No tags yet", or why the list could not load. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun BoxScope.TagsContent(
@@ -894,9 +695,6 @@ private fun EmptyTags(modifier: Modifier = Modifier) {
     }
 }
 
-private val HeroHeight = 116.dp
-private val DecorationSize = 230.dp
-private val DecorationOverhang = 70.dp
 
 private val PreviewTags = listOf(
     Tag(id = 1, name = "android", selected = false, nBookmarks = 214),

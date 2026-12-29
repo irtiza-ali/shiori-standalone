@@ -15,8 +15,10 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import org.mockito.kotlin.any
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.verify
+import org.mockito.kotlin.never
 import org.mockito.kotlin.whenever
 import kotlin.test.assertSame
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -42,5 +44,17 @@ class AutoAddBookmarkTest {
         assertSame(save, model.autoAddBookmark("https://example.com", "Example"))
         assertTrue(save.await())
         verify(library).add(any())
+    }
+    @Test
+    fun `plain shared text is never auto saved`() = runTest(dispatcher) {
+        val library = mock<LocalBookmarkLibrary>()
+        whenever(library.getLocalTags()).thenReturn(flowOf(emptyList()))
+        val preferences = mock<SettingsPreferenceDataSource>()
+        whenever(preferences.autoAddBookmarkFlow).thenReturn(flowOf(true))
+        val model = BookmarkViewModel(library, preferences)
+        model.awaitDefaults()
+        assertFalse(model.autoAddBookmark("some random note", "Note").await())
+        assertFalse(model.autoAddBookmark("word", "Note").await())
+        verify(library, never()).add(any())
     }
 }
