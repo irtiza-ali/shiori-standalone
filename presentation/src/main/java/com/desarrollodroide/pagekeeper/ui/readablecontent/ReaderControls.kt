@@ -6,11 +6,10 @@ import com.desarrollodroide.pagekeeper.R
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -24,12 +23,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FormatSize
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Sell
@@ -37,6 +36,8 @@ import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingToolbarDefaults
@@ -54,6 +55,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -68,6 +70,8 @@ import com.desarrollodroide.model.Bookmark
 import com.desarrollodroide.model.Tag
 import java.text.NumberFormat
 
+private enum class ReaderPanel { TOOLS, FIND, STYLE }
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun ReaderControls(
@@ -78,7 +82,7 @@ internal fun ReaderControls(
     search: ReaderSearch,
     onFontSize: (ReaderFontSize) -> Unit,
     onTags: () -> Unit,
-    onBack: () -> Unit,
+    onDismiss: () -> Unit,
     onShare: () -> Unit,
     onOpenOriginal: () -> Unit,
     modifier: Modifier = Modifier,
@@ -88,44 +92,35 @@ internal fun ReaderControls(
     annotationCount: Int = 0,
     onAnnotations: (() -> Unit)? = null,
 ) {
-    var showSearch by rememberSaveable { mutableStateOf(false) }
-    var showFonts by rememberSaveable { mutableStateOf(false) }
-    fun closeSearch() {
-        showSearch = false
+    var panel by rememberSaveable { mutableStateOf(ReaderPanel.TOOLS) }
+    fun closePanel() {
+        panel = ReaderPanel.TOOLS
         search.updateQuery("")
     }
     LaunchedEffect(visible) {
-        if (!visible) {
-            showFonts = false
-            closeSearch()
-        }
+        if (!visible) closePanel()
     }
-    BackHandler(enabled = visible && (showFonts || showSearch)) {
-        if (showFonts) showFonts = false else closeSearch()
-    }
+    BackHandler(enabled = visible && panel != ReaderPanel.TOOLS, onBack = ::closePanel)
     AnimatedVisibility(
         visible = visible,
         enter = fadeIn() + slideInVertically { it / 3 },
-        exit = fadeOut() + slideOutVertically { it / 3 },
+        exit = ExitTransition.None,
         modifier = modifier,
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (showSearch) ReaderSearchBar(search, ::closeSearch)
-            AnimatedVisibility(
-                visible = showFonts,
-                enter = fadeIn() + slideInVertically { it / 2 },
-                exit = fadeOut() + slideOutVertically { it / 2 },
+        when (panel) {
+            ReaderPanel.FIND -> ReaderSearchBar(search, ::closePanel)
+            ReaderPanel.STYLE -> ReaderStyleCard(
+                style = readerStyle,
+                fontSize = fontSize,
+                maxHeight = styleMaxHeight,
+                onFontSize = onFontSize,
+                onStyleChange = onReaderStyle,
+                onClose = ::closePanel,
+            )
+            ReaderPanel.TOOLS -> Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                ReaderStyleCard(
-                    style = readerStyle,
-                    fontSize = fontSize,
-                    maxHeight = styleMaxHeight,
-                    onFontSize = onFontSize,
-                    onStyleChange = onReaderStyle,
-                    onClose = { showFonts = false },
-                )
-            }
-            if (!showSearch && !showFonts) {
                 val time = readingTimeLabel(bookmark.wordCount, progress())
                 if (time != null) {
                     Surface(shape = CircleShape, tonalElevation = 6.dp) {
@@ -138,22 +133,21 @@ internal fun ReaderControls(
                         )
                     }
                 }
-            }
-            HorizontalFloatingToolbar(
-                expanded = true,
-                colors = FloatingToolbarDefaults.vibrantFloatingToolbarColors(),
-            ) {
-                Row(Modifier.horizontalScroll(rememberScrollState())) {
-                    ReaderAction(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back), onBack)
+                HorizontalFloatingToolbar(
+                    expanded = true,
+                    colors = FloatingToolbarDefaults.vibrantFloatingToolbarColors(),
+                ) {
+                    ReaderAction(Icons.Filled.Search, stringResource(R.string.reader_search_action)) {
+                        panel = ReaderPanel.FIND
+                    }
+                    ReaderAction(Icons.Filled.FormatSize, stringResource(R.string.reader_style)) {
+                        panel = ReaderPanel.STYLE
+                    }
                     if (onAnnotations != null) {
                         IconButton(
-                            onClick = {
-                                closeSearch()
-                                showFonts = false
-                                onAnnotations()
-                            },
+                            onClick = onAnnotations,
                             shapes = IconButtonDefaults.shapes(),
-                            modifier = Modifier.size(44.dp),
+                            modifier = Modifier.size(48.dp),
                         ) {
                             BadgedBox(badge = {
                                 if (annotationCount > 0) Badge { Text(annotationCount.toString()) }
@@ -162,19 +156,7 @@ internal fun ReaderControls(
                             }
                         }
                     }
-                    ReaderAction(Icons.Outlined.Sell, stringResource(R.string.reader_manage_tags), onTags)
-                    ReaderAction(Icons.Filled.Search, stringResource(R.string.reader_search_action)) {
-                        if (showSearch) closeSearch() else {
-                            showFonts = false
-                            showSearch = true
-                        }
-                    }
-                    ReaderAction(Icons.Filled.FormatSize, stringResource(R.string.reader_style)) {
-                        closeSearch()
-                        showFonts = !showFonts
-                    }
-                    ReaderAction(Icons.Outlined.Share, stringResource(R.string.reader_share_link), onShare)
-                    ReaderAction(Icons.AutoMirrored.Filled.OpenInNew, stringResource(R.string.reader_open_original_browser), onOpenOriginal)
+                    ReaderMoreMenu(onTags, onShare, onOpenOriginal, onDismiss)
                 }
             }
         }
@@ -184,8 +166,53 @@ internal fun ReaderControls(
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ReaderAction(icon: ImageVector, label: String, action: () -> Unit) {
-    IconButton(onClick = action, shapes = IconButtonDefaults.shapes(), modifier = Modifier.size(44.dp)) {
+    IconButton(onClick = action, shapes = IconButtonDefaults.shapes(), modifier = Modifier.size(48.dp)) {
         Icon(icon, label)
+    }
+}
+
+@Composable
+private fun ReaderMoreMenu(
+    onTags: () -> Unit,
+    onShare: () -> Unit,
+    onOpenOriginal: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        ReaderAction(Icons.Filled.MoreVert, stringResource(R.string.reader_more_actions)) { expanded = true }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = {
+                expanded = false
+                onDismiss()
+            },
+        ) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.reader_manage_tags)) },
+                leadingIcon = { Icon(Icons.Outlined.Sell, contentDescription = null) },
+                onClick = {
+                    expanded = false
+                    onTags()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.reader_share_link)) },
+                leadingIcon = { Icon(Icons.Outlined.Share, contentDescription = null) },
+                onClick = {
+                    expanded = false
+                    onShare()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.reader_open_original_browser)) },
+                leadingIcon = { Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null) },
+                onClick = {
+                    expanded = false
+                    onOpenOriginal()
+                },
+            )
+        }
     }
 }
 

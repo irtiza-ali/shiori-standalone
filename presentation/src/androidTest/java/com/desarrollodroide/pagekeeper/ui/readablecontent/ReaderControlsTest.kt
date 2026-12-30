@@ -27,6 +27,7 @@ import com.desarrollodroide.data.local.preferences.ReaderStyle
 import com.desarrollodroide.model.Bookmark
 import com.desarrollodroide.model.Tag
 import com.desarrollodroide.pagekeeper.ui.theme.ShioriTheme
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -37,8 +38,9 @@ class ReaderControlsTest {
     val rule = createAndroidComposeRule<ComponentActivity>()
 
     @Test
-    fun tapsToggleToolsAndToolsSearchChangeFontAndManageTags() {
+    fun readerPillSwitchesPanelsAndKeepsSecondaryActionsInMore() {
         val knownTag = Tag(id = 1, name = "Science")
+        var invokedAction: String? = null
         rule.setContent {
             ShioriTheme {
                 var visible by remember { mutableStateOf(false) }
@@ -66,9 +68,11 @@ class ReaderControlsTest {
                         search = readerSearch,
                         onFontSize = { fontSize = it },
                         onTags = { showTags = true },
-                        onBack = {},
-                        onShare = {},
-                        onOpenOriginal = {},
+                        onDismiss = { visible = false },
+                        onShare = { invokedAction = "share" },
+                        onOpenOriginal = { invokedAction = "original" },
+                        annotationCount = 3,
+                        onAnnotations = { invokedAction = "annotations" },
                         modifier = Modifier.align(Alignment.BottomCenter),
                         readerStyle = readerStyle,
                         onReaderStyle = { readerStyle = it(readerStyle) },
@@ -88,39 +92,58 @@ class ReaderControlsTest {
         }
 
         val article = rule.onNodeWithTag("article")
-        val tools = rule.onNodeWithContentDescription("Manage tags")
-        tools.assertDoesNotExist()
+        val more = rule.onNodeWithContentDescription("More reader actions")
+        more.assertDoesNotExist()
         article.performTouchInput { click(Offset(centerX, height * 0.25f)) }
-        tools.assertIsDisplayed()
+        more.assertIsDisplayed()
         article.performTouchInput { click(Offset(centerX, height * 0.25f)) }
-        tools.assertDoesNotExist()
+        more.assertDoesNotExist()
         article.performTouchInput { click(Offset(centerX, height * 0.25f)) }
 
+        rule.onNodeWithText("Manage tags").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Notes & Highlights").performClick()
+        rule.runOnIdle { assertEquals("annotations", invokedAction) }
         rule.onNodeWithContentDescription("Search in article").performClick()
+        more.assertDoesNotExist()
         rule.onNodeWithText("Find in article").performTextInput("search")
         rule.waitUntil(10_000) { rule.onAllNodesWithText("1 / 2").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithContentDescription("Next match").performClick()
         rule.onNodeWithText("2 / 2").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Close search").performClick()
+        more.assertIsDisplayed()
+        rule.onNodeWithContentDescription("Search in article").performClick()
         article.performTouchInput { click(Offset(centerX, height * 0.25f)) }
-        tools.assertDoesNotExist()
+        more.assertDoesNotExist()
         article.performTouchInput { click(Offset(centerX, height * 0.25f)) }
-        tools.assertIsDisplayed()
+        more.assertIsDisplayed()
         rule.onNodeWithText("Find in article").assertDoesNotExist()
 
         rule.onNodeWithContentDescription("Reader style").performClick()
         rule.onNodeWithText("Reader style").assertIsDisplayed()
+        more.assertDoesNotExist()
         rule.onNodeWithText("Font").assertDoesNotExist()
         article.assertIsDisplayed()
         rule.onNodeWithText("Sepia").performClick()
         rule.onNodeWithContentDescription("Larger text").performClick()
         rule.onNodeWithText("115%").assertIsDisplayed()
+        val activity = rule.activity
+        rule.runOnIdle { activity.onBackPressedDispatcher.onBackPressed() }
+        more.assertIsDisplayed()
+        rule.onNodeWithContentDescription("Reader style").performClick()
         article.performTouchInput { click(Offset(centerX, height * 0.12f)) }
-        tools.assertDoesNotExist()
+        more.assertDoesNotExist()
         article.performTouchInput { click(Offset(centerX, height * 0.12f)) }
-        tools.assertIsDisplayed()
+        more.assertIsDisplayed()
         rule.onNodeWithText("Reader style").assertDoesNotExist()
 
-        tools.performClick()
+        more.performClick()
+        rule.onNodeWithText("Share link").performClick()
+        rule.runOnIdle { assertEquals("share", invokedAction) }
+        more.performClick()
+        rule.onNodeWithText("Open original in browser").performClick()
+        rule.runOnIdle { assertEquals("original", invokedAction) }
+        more.performClick()
+        rule.onNodeWithText("Manage tags").performClick()
         rule.onNodeWithText("Science").performClick()
         rule.onNodeWithContentDescription("Remove Science").assertIsDisplayed()
         rule.onNodeWithContentDescription("Remove Science").performClick()

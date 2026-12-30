@@ -151,6 +151,7 @@
     <string name="reader_style">Reader style</string>
     <string name="reader_match_position">%1$d / %2$d</string>
     <string name="reader_annotations">Notes &amp; Highlights</string>
+    <string name="reader_more_actions">More reader actions</string>
     <string name="reader_manage_tags">Manage tags</string>
     <string name="reader_search_action">Search in article</string>
     <string name="reader_share_link">Share link</string>

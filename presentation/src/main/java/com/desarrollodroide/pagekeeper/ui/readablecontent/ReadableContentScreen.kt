@@ -242,11 +242,6 @@ private fun StandaloneArticle(
         noteDraft = ""
     }
 
-    fun leaveArticle() {
-        viewModel.flushReadingPosition(bookmarkId, url)
-        onBack()
-    }
-
     fun changeColor(id: Long, color: HighlightColor) = annotationAction {
         annotationRepository.update(id, bookmarkId, changeColor = color)
         preferences.setLastHighlightColor(color)
@@ -353,7 +348,7 @@ private fun StandaloneArticle(
                 onReaderStyle = { change -> scope.launch { preferences.updateReaderStyle(change) } },
                 onFontSize = { size -> scope.launch { preferences.setReaderFontSize(size) } },
                 onTags = { showTags = true },
-                onBack = ::leaveArticle,
+                onDismiss = { controlsVisible = false },
                 onShare = { context.shareText(url) },
                 onOpenOriginal = { openOriginal(url) },
                 annotationCount = annotations.size,
