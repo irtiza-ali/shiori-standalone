@@ -3,6 +3,9 @@ package com.desarrollodroide.pagekeeper.ui.feed
 import androidx.compose.ui.res.pluralStringResource
 import com.desarrollodroide.pagekeeper.R
 import androidx.compose.ui.res.stringResource
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import com.desarrollodroide.data.repository.LibrarySort
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -80,7 +83,9 @@ fun CategoriesView(
     selectedTags: List<Tag>,
     onCategorySelected: (Tag) -> Unit,
     onCategoryDeselected: (Tag) -> Unit,
-    onResetAll: () -> Unit
+    onResetAll: () -> Unit,
+    librarySort: LibrarySort = LibrarySort.NEWEST,
+    onLibrarySort: ((LibrarySort) -> Unit)? = null,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var sortByName by rememberSaveable { mutableStateOf(false) }
@@ -103,6 +108,17 @@ fun CategoriesView(
                 fontWeight = FontWeight.Black,
                 modifier = Modifier.padding(start = 4.dp, bottom = 16.dp),
             )
+
+            if (onLibrarySort != null) {
+                LibrarySortMenu(librarySort, onLibrarySort)
+            }
+            if (selectedTags.size > 1 && selectedOptionIndex == 0) {
+                Text(
+                    stringResource(R.string.library_match_all_tags),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
+                )
+            }
 
             if (tagToHide != null) {
                 HiddenTagCard(
@@ -447,5 +463,30 @@ private fun CategoriesViewPreview() {
             onCategoryDeselected = { },
             onResetAll = { }
         )
+    }
+}
+
+
+@Composable
+private fun LibrarySortMenu(sort: LibrarySort, onSort: (LibrarySort) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    fun label(value: LibrarySort): Int = when (value) {
+        LibrarySort.NEWEST -> R.string.library_sort_newest
+        LibrarySort.OLDEST -> R.string.library_sort_oldest
+        LibrarySort.RECENTLY_READ -> R.string.library_sort_recent
+        LibrarySort.SHORTEST -> R.string.library_sort_shortest
+    }
+    Box {
+        TextButton(onClick = { expanded = true }) {
+            Text(stringResource(R.string.library_sort_current, stringResource(label(sort))))
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            LibrarySort.entries.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(label(option))) },
+                    onClick = { expanded = false; onSort(option) },
+                )
+            }
+        }
     }
 }

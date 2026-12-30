@@ -13,9 +13,9 @@ sealed class NavItem(
     data object TagsNavItem : NavItem("tags")
     data object TermsOfUseNavItem : NavItem("termsOfUse")
     data object PrivacyPolicyNavItem : NavItem("privacyPolicy")
-    data object ReadableContentNavItem : NavItem("readable_content/{bookmarkId}") {
-        fun createRoute(bookmarkId: Int): String {
-            return "readable_content/$bookmarkId"
+    data object ReadableContentNavItem : NavItem("readable_content/{bookmarkId}?annotations={annotations}") {
+        fun createRoute(bookmarkId: Int, annotations: Boolean = false): String {
+            return "readable_content/$bookmarkId?annotations=$annotations"
         }
     }
     val route = run {

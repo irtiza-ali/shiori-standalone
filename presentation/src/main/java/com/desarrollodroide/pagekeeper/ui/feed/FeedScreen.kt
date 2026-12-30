@@ -41,6 +41,7 @@ import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.collectAsLazyPagingItems
 import com.desarrollodroide.data.helpers.BookmarkViewType
+import com.desarrollodroide.data.repository.LibraryQuickFilter
 import com.desarrollodroide.pagekeeper.extensions.shareText
 import com.desarrollodroide.pagekeeper.ui.readablecontent.websiteFailureMessage
 import com.desarrollodroide.pagekeeper.ui.components.ConfirmDialog
@@ -57,6 +58,7 @@ fun FeedScreen(
     goToReadableContent: (Bookmark) -> Unit,
     isCategoriesVisible: MutableState<Boolean>,
     onCannotScroll: () -> Unit = {},
+    openAnnotations: ((Bookmark) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     LaunchedEffect(feedViewModel, context) {
@@ -75,7 +77,10 @@ fun FeedScreen(
     val selectedTags by feedViewModel.selectedTags.collectAsState()
     // An empty list under a search or a filter means nothing matched, not that there is nothing.
     val continueReading by feedViewModel.continueReading.collectAsState()
-    val isFiltered = searchQuery.isNotBlank() || selectedTags.isNotEmpty() || showOnlyHiddenTag || continueReading
+    val quickFilter by feedViewModel.quickFilter.collectAsState()
+    val librarySort by feedViewModel.librarySort.collectAsState()
+    val isFiltered = searchQuery.isNotBlank() || selectedTags.isNotEmpty() || showOnlyHiddenTag ||
+        continueReading || quickFilter != LibraryQuickFilter.NONE
 
     val bookmarksPagingItems: LazyPagingItems<Bookmark> =
         feedViewModel.bookmarksState.collectAsLazyPagingItems()
@@ -90,10 +95,11 @@ fun FeedScreen(
     val selectedBookmarks by feedViewModel.selectedBookmarks.collectAsStateWithLifecycle()
 
 
-    val actions = remember(feedViewModel, bookmarksPagingItems, context, goToReadableContent) {
+    val actions = remember(feedViewModel, bookmarksPagingItems, context, goToReadableContent, openAnnotations) {
         FeedActions(
             onToggleSelection = feedViewModel::toggleSelection,
             onBookmarkSelect = goToReadableContent,
+            onOpenAnnotations = openAnnotations,
             onRefreshFeed = { bookmarksPagingItems.refresh() },
             onEditBookmark = { bookmark ->
                 feedViewModel.bookmarkSelected.value = bookmark
@@ -162,6 +168,8 @@ fun FeedScreen(
                     }
                 },
                 uniqueCategories = tagsState.data ?: emptyList(),
+                librarySort = librarySort,
+                onLibrarySort = { feedViewModel.librarySort.value = it },
                 tagToHide = tagToHide,
                 onFilterHiddenTag = { value ->
                     feedViewModel.showOnlyHiddenTag.value = value
@@ -263,4 +271,5 @@ data class FeedActions(
     /** Re-fetch one bookmark rather than the whole library; the pending banner's action. */
     /** A tag on a card: the library narrowed to it. */
     val onClickTag: (Tag) -> Unit = {},
+    val onOpenAnnotations: ((Bookmark) -> Unit)? = null,
 )

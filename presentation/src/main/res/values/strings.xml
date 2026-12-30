@@ -239,4 +239,13 @@
     <string name="website_details_no_content">The website did not provide a readable page for extracting details.</string>
     <string name="website_details_local_failed">Shiori could not complete the website details update.</string>
     <string name="offline_download_local_failed">Shiori could not finish saving the offline copy. Try again.</string>
+    <string name="library_unread">Unread</string>
+    <string name="library_annotated">Annotated</string>
+    <string name="library_untagged">Untagged</string>
+    <string name="library_match_all_tags">Bookmarks must have every selected tag.</string>
+    <string name="library_sort_current">Sort bookmarks · %1$s</string>
+    <string name="library_sort_newest">Newest</string>
+    <string name="library_sort_oldest">Oldest</string>
+    <string name="library_sort_recent">Recently read</string>
+    <string name="library_sort_shortest">Shortest reading time</string>
 </resources>

@@ -106,6 +106,8 @@ fun FullBookmarkView(
                     modifier = Modifier.weight(1f, fill = false),
                 )
                 if (bookmark.annotationCount > 0) {
+                    val open = actions.onOpenAnnotations
+                    val modifier = Modifier.weight(1f, fill = false)
                     Text(
                         text = pluralStringResource(
                             R.plurals.bookmark_annotation_count,
@@ -113,10 +115,14 @@ fun FullBookmarkView(
                             bookmark.annotationCount,
                         ),
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (open != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
+                        modifier = if (open == null) modifier else modifier.clickable(
+                            role = Role.Button,
+                            onClickLabel = stringResource(R.string.reader_annotations),
+                            onClick = { open(bookmark) },
+                        ).padding(vertical = 2.dp),
                     )
                 }
             }

@@ -1,6 +1,9 @@
 package com.desarrollodroide.pagekeeper.ui.feed
 
 import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import com.desarrollodroide.data.repository.LibraryQuickFilter
 import com.desarrollodroide.pagekeeper.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.heightIn
@@ -109,6 +112,8 @@ fun TopBar(
     showContinueReading: Boolean = false,
     continueReading: Boolean = false,
     onContinueReadingClick: () -> Unit = {},
+    quickFilter: LibraryQuickFilter = LibraryQuickFilter.NONE,
+    onQuickFilterClick: ((LibraryQuickFilter) -> Unit)? = null,
 ) {
     Surface(color = MaterialTheme.colorScheme.surface) {
         Box(
@@ -141,13 +146,35 @@ fun TopBar(
                     showOnlyHiddenTag = showOnlyHiddenTag,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 )
-                if (showContinueReading || continueReading) {
-                    FilterChip(
-                        selected = continueReading,
-                        onClick = onContinueReadingClick,
-                        label = { Text(stringResource(R.string.library_continue_reading)) },
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                    )
+                if (showContinueReading || continueReading || onQuickFilterClick != null) {
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (showContinueReading || continueReading) {
+                            FilterChip(
+                                selected = continueReading,
+                                onClick = onContinueReadingClick,
+                                label = { Text(stringResource(R.string.library_continue_reading)) },
+                            )
+                        }
+                        if (onQuickFilterClick != null) {
+                            LibraryQuickFilter.entries.drop(1).forEach { filter ->
+                                val label = when (filter) {
+                                    LibraryQuickFilter.UNREAD -> R.string.library_unread
+                                    LibraryQuickFilter.OFFLINE -> R.string.offline_available
+                                    LibraryQuickFilter.ANNOTATED -> R.string.library_annotated
+                                    LibraryQuickFilter.UNTAGGED -> R.string.library_untagged
+                                    LibraryQuickFilter.NONE -> R.string.filter_all
+                                }
+                                FilterChip(
+                                    selected = filter == quickFilter,
+                                    onClick = { onQuickFilterClick(filter) },
+                                    label = { Text(stringResource(label)) },
+                                )
+                            }
+                        }
+                    }
                 }
                 // Only what is applied, never suggestions: with two hundred tags any pick of
                 // "popular" ones is close to arbitrary, and a row that changes by itself is harder

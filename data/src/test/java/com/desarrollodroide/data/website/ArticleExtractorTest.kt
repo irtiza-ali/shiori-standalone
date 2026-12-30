@@ -181,6 +181,20 @@ class ArticleExtractorTest {
     }
 
     @Test
+    fun `native markup retains code indentation and ordered list numbering`() {
+        val html = "<pre>if ready:\n    run()</pre><p>A <code>second()</code> call.</p>" +
+            "<blockquote>Quoted prose</blockquote><ol start='3'><li>First</li><li>Second</li></ol>"
+        val native = Jsoup.parseBodyFragment(prepareArticleForReading(html, forNativeText = true))
+        val blocks = native.select("shioricode")
+        assertEquals(2, blocks.size)
+        assertEquals("if\u00a0ready:\n\u00a0\u00a0\u00a0\u00a0run()", blocks.first()!!.wholeText())
+        assertEquals("second()", blocks.last()!!.text())
+        assertEquals("Quoted prose", native.selectFirst("blockquote")!!.text())
+        assertTrue("3. First" in native.text())
+        assertTrue("4. Second" in native.text())
+    }
+
+    @Test
     fun `finds article body and preserves paragraphs with inline text and list-only guides`() {
         val page = Jsoup.parse(
             "<main><article><p>Short card</p></article><div itemprop='articleBody'>" +

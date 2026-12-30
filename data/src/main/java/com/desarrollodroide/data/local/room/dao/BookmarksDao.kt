@@ -20,7 +20,16 @@ private const val BOOKMARK_FILTER = """
         WHERE (:searchText = ''
             OR instr(lower(title), lower(:searchText)) > 0
             OR instr(lower(excerpt), lower(:searchText)) > 0
-            OR instr(lower(url), lower(:searchText)) > 0)
+            OR instr(lower(url), lower(:searchText)) > 0
+            OR (length(:articleQuery) > 0 AND EXISTS (
+                SELECT 1 FROM bookmark_html
+                WHERE bookmark_html.id = bookmarks.id AND bookmark_html.url = bookmarks.url
+                AND bookmark_html.id IN (SELECT rowid FROM article_search WHERE article_search MATCH :articleQuery)))
+            OR EXISTS (SELECT 1 FROM bookmark_tag_cross_ref JOIN tags ON tags.id = tagId
+                WHERE bookmarkId = bookmarks.id AND instr(lower(tags.name), lower(:searchText)) > 0)
+            OR EXISTS (SELECT 1 FROM bookmark_annotations WHERE bookmarkId = bookmarks.id
+                AND (instr(lower(quote), lower(:searchText)) > 0
+                    OR instr(lower(note), lower(:searchText)) > 0)))
         AND CASE
             WHEN :onlyHiddenTag THEN EXISTS (
                 SELECT 1 FROM bookmark_tag_cross_ref
@@ -30,10 +39,17 @@ private const val BOOKMARK_FILTER = """
                 SELECT 1 FROM bookmark_tag_cross_ref
                 WHERE bookmark_tag_cross_ref.bookmarkId = bookmarks.id
                 AND bookmark_tag_cross_ref.tagId = :hiddenTagId))
-            AND (NOT :filterByTags OR EXISTS (
-                SELECT 1 FROM bookmark_tag_cross_ref
+            AND (NOT :filterByTags OR :selectedTagCount = (
+                SELECT COUNT(*) FROM bookmark_tag_cross_ref
                 WHERE bookmark_tag_cross_ref.bookmarkId = bookmarks.id
                 AND bookmark_tag_cross_ref.tagId IN (:tagIds)))
+        END
+        AND CASE :quickFilter
+            WHEN 1 THEN reading_progress = 0
+            WHEN 2 THEN has_content = 1
+            WHEN 3 THEN EXISTS (SELECT 1 FROM bookmark_annotations WHERE bookmarkId = bookmarks.id)
+            WHEN 4 THEN NOT EXISTS (SELECT 1 FROM bookmark_tag_cross_ref WHERE bookmarkId = bookmarks.id)
+            ELSE 1
         END
 """
 
@@ -139,7 +155,7 @@ interface BookmarksDao {
   @Query("DELETE FROM bookmarks WHERE id = :bookmarkId")
   suspend fun deleteBookmarkById(bookmarkId: Int): Int
 
-  // Keep the header count and paged results on the same SQL predicate.
+  // Keep header count and paged results on the same predicate.
   @Query("SELECT COUNT(*) FROM bookmarks " + BOOKMARK_FILTER +
       " AND (NOT :continueReading OR (has_content = 1 AND reading_progress > 0.01 AND reading_progress < 0.99))")
   fun countShown(
@@ -149,6 +165,9 @@ interface BookmarksDao {
     onlyHiddenTag: Boolean,
     hiddenTagId: Int?,
     continueReading: Boolean = false,
+    selectedTagCount: Int = tagIds.distinct().size,
+    quickFilter: Int = 0,
+    articleQuery: String = articleSearchQuery(searchText),
   ): Flow<Int>
 
   @Transaction
@@ -160,6 +179,9 @@ interface BookmarksDao {
     onlyHiddenTag: Boolean,
     hiddenTagId: Int?,
     includeAnnotationCount: Boolean = true,
+    selectedTagCount: Int = tagIds.distinct().size,
+    quickFilter: Int = 0,
+    articleQuery: String = articleSearchQuery(searchText),
   ): PagingSource<Int, BookmarkWithTags>
 
   @Transaction
@@ -171,6 +193,29 @@ interface BookmarksDao {
     onlyHiddenTag: Boolean,
     hiddenTagId: Int?,
     includeAnnotationCount: Boolean = true,
+    selectedTagCount: Int = tagIds.distinct().size,
+    quickFilter: Int = 0,
+    articleQuery: String = articleSearchQuery(searchText),
+  ): PagingSource<Int, BookmarkWithTags>
+
+  @Transaction
+  @Query(PAGE_COLUMNS + BOOKMARK_FILTER + " AND (NOT :continueReading OR (has_content = 1 AND reading_progress > 0.01 AND reading_progress < 0.99))"
+      + " ORDER BY CASE WHEN :sortOrder = 1 THEN id END ASC,"
+      + " CASE WHEN :sortOrder = 2 THEN last_read_at END DESC,"
+      + " CASE WHEN :sortOrder = 3 THEN CASE WHEN word_count > 0 THEN word_count END IS NULL END ASC,"
+      + " CASE WHEN :sortOrder = 3 THEN word_count END ASC, id DESC")
+  fun getSortedPagingBookmarks(
+    searchText: String,
+    tagIds: List<Int>,
+    filterByTags: Boolean,
+    onlyHiddenTag: Boolean,
+    hiddenTagId: Int?,
+    includeAnnotationCount: Boolean = true,
+    selectedTagCount: Int = tagIds.distinct().size,
+    quickFilter: Int = 0,
+    articleQuery: String = articleSearchQuery(searchText),
+    sortOrder: Int,
+    continueReading: Boolean,
   ): PagingSource<Int, BookmarkWithTags>
 
   // Paging operations
@@ -231,3 +276,8 @@ interface BookmarksDao {
     insertBookmarkTagCrossRefs(tagIds.map { BookmarkTagCrossRef(bookmark.id, it) })
   }
 }
+
+
+private val articleTerm = Regex("[\\p{L}\\p{M}\\p{N}]+")
+internal fun articleSearchQuery(text: String): String =
+    articleTerm.findAll(text).take(16).joinToString(" ") { "\"${it.value.take(128)}*\"" }

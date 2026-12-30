@@ -61,13 +61,15 @@ class LocalBookmarkLibrary(
         showOnlyHiddenTag: Boolean,
         hiddenTagId: Int?,
         continueReading: Boolean = false,
+        quickFilter: LibraryQuickFilter = LibraryQuickFilter.NONE,
     ): Flow<Int> = bookmarks.countShown(
         searchText = searchText.trim(),
-        tagIds = tagIds,
+        tagIds = tagIds.distinct(),
         filterByTags = tagIds.isNotEmpty(),
         onlyHiddenTag = showOnlyHiddenTag,
         hiddenTagId = hiddenTagId,
         continueReading = continueReading,
+        quickFilter = quickFilter.ordinal,
     )
 
     fun getLocalPagingBookmarks(
@@ -77,14 +79,28 @@ class LocalBookmarkLibrary(
         hiddenTagId: Int?,
         continueReading: Boolean = false,
         includeAnnotationCount: Boolean = true,
+        quickFilter: LibraryQuickFilter = LibraryQuickFilter.NONE,
+        sort: LibrarySort = LibrarySort.NEWEST,
     ): Flow<PagingData<Bookmark>> {
         val query = searchText.trim()
-        val loadPage = if (continueReading) bookmarks::getContinueReadingPagingBookmarks
-        else bookmarks::getFilteredPagingBookmarks
+        val ids = tagIds.distinct()
         return Pager(
             config = PagingConfig(pageSize = 30, prefetchDistance = 2, enablePlaceholders = false),
             pagingSourceFactory = {
-                loadPage(query, tagIds, tagIds.isNotEmpty(), showOnlyHiddenTag, hiddenTagId, includeAnnotationCount)
+                when {
+                    sort != LibrarySort.NEWEST -> bookmarks.getSortedPagingBookmarks(
+                        query, ids, ids.isNotEmpty(), showOnlyHiddenTag, hiddenTagId, includeAnnotationCount,
+                        quickFilter = quickFilter.ordinal, sortOrder = sort.ordinal, continueReading = continueReading,
+                    )
+                    continueReading -> bookmarks.getContinueReadingPagingBookmarks(
+                        query, ids, ids.isNotEmpty(), showOnlyHiddenTag, hiddenTagId, includeAnnotationCount,
+                        quickFilter = quickFilter.ordinal,
+                    )
+                    else -> bookmarks.getFilteredPagingBookmarks(
+                        query, ids, ids.isNotEmpty(), showOnlyHiddenTag, hiddenTagId, includeAnnotationCount,
+                        quickFilter = quickFilter.ordinal,
+                    )
+                }
             },
         ).flow.map { page -> page.map { it.toDomainModel() } }
     }
@@ -355,3 +371,7 @@ internal fun nextStandaloneBookmarkId(currentMaximum: Int): Int {
 class DuplicateBookmarkException : IllegalArgumentException("This link is already in your library")
 
 class DuplicateTagNameException : IllegalArgumentException("A tag with this name already exists")
+
+
+enum class LibraryQuickFilter { NONE, UNREAD, OFFLINE, ANNOTATED, UNTAGGED }
+enum class LibrarySort { NEWEST, OLDEST, RECENTLY_READ, SHORTEST }

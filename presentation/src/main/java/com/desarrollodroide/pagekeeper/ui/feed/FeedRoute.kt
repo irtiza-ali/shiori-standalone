@@ -101,6 +101,7 @@ fun FeedRoute(
     onNavigateToSettings: () -> Unit,
     onOpenReadableContent: (Int) -> Unit,
     onNavigateToTags: () -> Unit = {},
+    onOpenAnnotations: ((Int) -> Unit)? = null,
 ) {
     // Collapses the large title as the list scrolls; the search row stays put.
     val topBarScrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
@@ -110,6 +111,8 @@ fun FeedRoute(
     val selectedTags by feedViewModel.selectedTags.collectAsState()
     val showOnlyHiddenTag by feedViewModel.showOnlyHiddenTag.collectAsState()
     val continueReading by feedViewModel.continueReading.collectAsStateWithLifecycle()
+    val quickFilter by feedViewModel.quickFilter.collectAsStateWithLifecycle()
+    val librarySort by feedViewModel.librarySort.collectAsStateWithLifecycle()
     val hasInProgressArticles by feedViewModel.hasInProgressArticles.collectAsStateWithLifecycle()
     val bookmarkCount by feedViewModel.bookmarkCount.collectAsStateWithLifecycle()
     val selectedBookmarks by feedViewModel.selectedBookmarks.collectAsStateWithLifecycle()
@@ -177,7 +180,7 @@ fun FeedRoute(
         topBarScrollBehavior.state.contentOffset = 0f
     }
     val tagIds = remember(selectedTags) { selectedTags.map { it.id } }
-    LaunchedEffect(searchQuery, tagIds, showOnlyHiddenTag, hiddenTag?.id, continueReading) {
+    LaunchedEffect(searchQuery, tagIds, showOnlyHiddenTag, hiddenTag?.id, continueReading, quickFilter, librarySort) {
         revealLibraryBars()
     }
     val picking = selectedBookmarks.isNotEmpty()
@@ -252,10 +255,11 @@ fun FeedRoute(
                     scrollBehavior = topBarScrollBehavior,
                     // A landscape phone has no height to spare for a display title.
                     showTitle = maxHeight >= 560.dp,
-                    showContinueReading = hasInProgressArticles && searchQuery.isBlank() &&
-                        selectedTags.isEmpty() && !showOnlyHiddenTag,
+                    showContinueReading = hasInProgressArticles,
                     continueReading = continueReading,
-                    onContinueReadingClick = { feedViewModel.continueReading.value = !continueReading },
+                    onContinueReadingClick = feedViewModel::toggleContinueReading,
+                    quickFilter = quickFilter,
+                    onQuickFilterClick = feedViewModel::toggleQuickFilter,
                 )
             }
         },
@@ -274,6 +278,7 @@ fun FeedRoute(
                 feedViewModel = feedViewModel,
                 isCategoriesVisible = isCategoriesVisible,
                 goToReadableContent = { onOpenReadableContent(it.id) },
+                openAnnotations = onOpenAnnotations?.let { open -> { open(it.id) } },
                 onCannotScroll = ::revealLibraryBars,
             )
           }

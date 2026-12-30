@@ -54,6 +54,7 @@ data class BookmarkActions(
     val onToggleSelection: (Int) -> Unit = {},
     /** Re-fetch just this bookmark; what the pending banner offers. */
     val onManageOfflineArticle: (() -> Unit)? = null,
+    val onOpenAnnotations: ((Bookmark) -> Unit)? = null,
 )
 
 typealias GetBookmark = () -> Bookmark
@@ -79,6 +80,9 @@ fun BookmarkItem(
     } else {
         actions
     }
+    val visibleActions = if (isSelectionMode && cardActions.onOpenAnnotations != null) {
+        remember(cardActions) { cardActions.copy(onOpenAnnotations = null) }
+    } else cardActions
     if (showOfflineArticle) {
         OfflineArticleDialog(bookmark = getBookmark(), onDismiss = { showOfflineArticle = false })
     }
@@ -127,12 +131,12 @@ fun BookmarkItem(
         when (viewType) {
             BookmarkViewType.FULL -> FullBookmarkView(
                 getBookmark = getBookmark,
-                actions = cardActions,
+                actions = visibleActions,
             )
 
             BookmarkViewType.SMALL -> SmallBookmarkView(
                 getBookmark = getBookmark,
-                actions = cardActions,
+                actions = visibleActions,
             )
         }
         // While picking, every card carries a check on its picture's corner: filled when picked,

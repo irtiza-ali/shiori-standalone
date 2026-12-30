@@ -118,7 +118,11 @@ the compatibility matrix, and the checks required before a stable release.
 python3 data/src/test/python/test_standalone_integrity.py
 ```
 
-Room v15 stores article annotations alongside bookmarks and reading positions and indexes the Continue reading sort order.
+Room v16 stores article annotations alongside bookmarks and reading positions and indexes the Continue reading sort order.
+Library search matches bookmark details, tags, saved article text, highlights, and notes.
+Selecting multiple tags shows bookmarks that have every selected tag. The library
+also has quick filters for unread, saved offline, annotated, and untagged bookmarks.
+
 The upgrade keeps existing offline articles and records their UTF-8 byte sizes for Settings. ZIP backups still use format v1. Backups allow up to 20,000 bookmarks and 24 MiB of bookmark JSON. Full ZIP backups have a separate 48 MiB uncompressed limit.
 Restoring an offline article recalculates its word count. Reading positions
 are stored on the device.

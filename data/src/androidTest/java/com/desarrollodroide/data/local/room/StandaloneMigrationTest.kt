@@ -111,6 +111,7 @@ class StandaloneMigrationTest {
                     BookmarksDatabase.MIGRATION_12_13,
                     BookmarksDatabase.MIGRATION_13_14,
                     BookmarksDatabase.MIGRATION_14_15,
+                    BookmarksDatabase.MIGRATION_15_16,
                 )
                 .build()
             try {
@@ -131,6 +132,11 @@ class StandaloneMigrationTest {
                 assertEquals(if (oversized) 0 else 3, bookmark.bookmark.wordCount)
                 assertEquals(0f, bookmark.bookmark.readingProgress, 0f)
                 assertNull(bookmark.bookmark.lastReadAt)
+                if (!oversized) {
+                    assertEquals(1, migrated.bookmarksDao().countShown(
+                        "café", emptyList(), false, false, null,
+                    ).first())
+                }
                 assertEquals(html.toByteArray(Charsets.UTF_8).size.toLong(), migrated.bookmarkHtmlDao().observeArticleBytes().first())
                 if (oversized) {
                     migrated.openHelper.readableDatabase.query(

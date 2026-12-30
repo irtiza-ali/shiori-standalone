@@ -40,6 +40,9 @@ fun HomeNavGraph(
                 },
                 onNavigateToSettings = { navController.navigate(NavItem.SettingsNavItem.route) },
                 onNavigateToTags = { navController.navigate(NavItem.TagsNavItem.route) },
+                onOpenAnnotations = { bookmarkId ->
+                    navController.navigate(NavItem.ReadableContentNavItem.createRoute(bookmarkId, annotations = true))
+                },
                 onOpenReadableContent = { bookmarkId ->
                     navController.navigate(
                         NavItem.ReadableContentNavItem.createRoute(bookmarkId = bookmarkId)
@@ -114,13 +117,15 @@ fun HomeNavGraph(
         composable(
             route = NavItem.ReadableContentNavItem.route,
             arguments = listOf(
-                navArgument("bookmarkId") { type = NavType.IntType }
+                navArgument("bookmarkId") { type = NavType.IntType },
+                navArgument("annotations") { type = NavType.BoolType; defaultValue = false }
             )
         ) { backStackEntry ->
             val bookmarkId = backStackEntry.arguments?.getInt("bookmarkId") ?: 0
             ReadableContentScreen(
                 readableContentViewModel = koinViewModel(),
                 bookmarkId = bookmarkId,
+                openAnnotations = backStackEntry.arguments?.getBoolean("annotations") == true,
                 onBack = { navController.navigateUp() },
                 openUrlInBrowser = openUrlInBrowser,
             )

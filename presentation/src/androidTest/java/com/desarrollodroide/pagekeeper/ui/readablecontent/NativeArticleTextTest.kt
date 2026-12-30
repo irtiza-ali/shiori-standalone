@@ -94,17 +94,21 @@ class NativeArticleTextTest {
                     html = html, isRtl = true, fontSizePercent = 100,
                     modifier = Modifier.width(300.dp).height(350.dp), onProgress = {},
                     annotations = listOf(annotation), navigation = navigation,
+                    heading = ReaderHeading("Bookmark title", "example.com"),
                 )
             }
         }
         rule.waitUntil(15_000) {
             rule.runOnIdle {
-                val text = (reader()?.getChildAt(0) as? TextView)?.text as? Spanned
+                val content = reader()?.getChildAt(0) as? ViewGroup
+                val text = (content?.getChildAt(1) as? TextView)?.text as? Spanned
                 text != null && text.getSpans(0, text.length, AnnotationMarker::class.java).isNotEmpty()
             }
         }
         rule.runOnIdle {
-            val text = (reader()?.getChildAt(0) as TextView).text as Spanned
+            val content = reader()?.getChildAt(0) as ViewGroup
+            assertTrue((content.getChildAt(0) as TextView).text.startsWith("Bookmark title"))
+            val text = (content.getChildAt(1) as TextView).text as Spanned
             val span = text.getSpans(0, text.length, AnnotationMarker::class.java).single()
             assertEquals(quote, text.subSequence(text.getSpanStart(span), text.getSpanEnd(span)).toString())
             assertTrue(navigation.jump?.invoke(annotation.id) == true)

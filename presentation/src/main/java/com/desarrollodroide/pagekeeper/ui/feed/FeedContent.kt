@@ -74,6 +74,7 @@ fun FeedContent(
             onClickDelete = actions.onDeleteBookmark?.let { delete -> { getBookmark -> delete(getBookmark()) } },
             onClickShare = { actions.onShareBookmark(it()) },
             onClickBookmark = { actions.onBookmarkSelect(it()) },
+            onOpenAnnotations = actions.onOpenAnnotations,
             onFetchDetails = actions.onFetchDetails?.let { sync -> { getBookmark -> sync(getBookmark()) } },
             onClickCategory = actions.onClickTag,
         )

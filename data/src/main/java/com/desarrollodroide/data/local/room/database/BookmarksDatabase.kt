@@ -16,14 +16,16 @@ import com.desarrollodroide.data.local.room.entity.BookmarkEntity
 import com.desarrollodroide.data.local.room.dao.BookmarkHtmlDao
 import com.desarrollodroide.data.local.room.dao.TagDao
 import com.desarrollodroide.data.local.room.entity.BookmarkHtmlEntity
+import com.desarrollodroide.data.local.room.entity.ArticleSearchEntity
+import com.desarrollodroide.data.local.room.entity.articleSearchText
 import com.desarrollodroide.data.local.room.entity.BookmarkTagCrossRef
 import com.desarrollodroide.data.local.room.entity.TagEntity
 import java.util.concurrent.Executors
 import com.desarrollodroide.data.website.articleWordCount
 
 @Database(
-    entities = [BookmarkEntity::class, TagEntity::class, BookmarkHtmlEntity::class, BookmarkTagCrossRef::class, BookmarkAnnotationEntity::class],
-    version = 15
+    entities = [BookmarkEntity::class, TagEntity::class, BookmarkHtmlEntity::class, BookmarkTagCrossRef::class, BookmarkAnnotationEntity::class, ArticleSearchEntity::class],
+    version = 16
 )
 abstract class BookmarksDatabase : RoomDatabase() {
 
@@ -156,6 +158,24 @@ abstract class BookmarksDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_15_16 = object : Migration(15, 16) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE bookmark_html ADD COLUMN plain_text TEXT NOT NULL DEFAULT ''")
+                db.execSQL("CREATE VIRTUAL TABLE IF NOT EXISTS `article_search` USING FTS4(`plain_text` TEXT NOT NULL, tokenize=unicode61, content=`bookmark_html`)")
+                // Limit each read to the current article size cap so older large copies fit in a CursorWindow.
+                db.query("SELECT id, CASE WHEN html_bytes <= 786432 THEN readableContentHtml ELSE substr(readableContentHtml, 1, 196608) END FROM bookmark_html").use { rows ->
+                    db.compileStatement("UPDATE bookmark_html SET plain_text = ? WHERE id = ?").use { update ->
+                        while (rows.moveToNext()) {
+                            update.bindString(1, articleSearchText(rows.getString(1)))
+                            update.bindLong(2, rows.getLong(0))
+                            update.executeUpdateDelete()
+                        }
+                    }
+                }
+                db.execSQL("INSERT INTO article_search(article_search) VALUES ('rebuild')")
+            }
+        }
+
         fun create(context: Context): BookmarksDatabase {
             return Room.databaseBuilder(
                 context,
@@ -176,6 +196,7 @@ abstract class BookmarksDatabase : RoomDatabase() {
                     MIGRATION_12_13,
                     MIGRATION_13_14,
                     MIGRATION_14_15,
+                    MIGRATION_15_16,
                 )
                 .logQueriesIf(BuildConfig.DEBUG)
                 .build()

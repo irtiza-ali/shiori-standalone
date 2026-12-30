@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import com.desarrollodroide.pagekeeper.extensions.shareText
 import com.desarrollodroide.pagekeeper.extensions.isRTLText
+import com.desarrollodroide.pagekeeper.ui.feed.item.hostOf
 
 @RequiresApi(Build.VERSION_CODES.N)
 @OptIn(ExperimentalMaterial3Api::class)
@@ -81,7 +82,8 @@ fun ReadableContentScreen(
     onBack: () -> Unit,
     bookmarkId: Int,
     openUrlInBrowser: (String) -> Unit,
- ) {
+    openAnnotations: Boolean = false,
+) {
     LaunchedEffect(bookmarkId) {
         readableContentViewModel.load(bookmarkId)
     }
@@ -109,16 +111,10 @@ fun ReadableContentScreen(
         return
     }
 
-    if (current == null || offlineArticle == null || (savedHtml != null && loadedFontSize == null)) {
+    if (current == null || offlineArticle == null || ((savedHtml != null || openAnnotations) && loadedFontSize == null)) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(Modifier.size(24.dp))
         }
-        return
-    }
-
-    if (savedHtml != null && loadedFontSize != null) {
-        val isRtl = current.title.isRTLText() || current.excerpt.isRTLText()
-        StandaloneArticle(savedHtml, current, isRtl, loadedFontSize, preferences, readableContentViewModel, onBack, openUrlInBrowser)
         return
     }
 
@@ -135,6 +131,21 @@ fun ReadableContentScreen(
             article = offlineArticle,
             onDownload = { readableContentViewModel.downloadArticle(bookmarkId) },
         )
+    }
+
+    if ((savedHtml != null || openAnnotations) && loadedFontSize != null) {
+        val isRtl = current.title.isRTLText() || current.excerpt.isRTLText()
+        StandaloneArticle(
+            savedHtml, current, isRtl, loadedFontSize, preferences, readableContentViewModel, onBack, openUrlInBrowser,
+            openAnnotations = openAnnotations,
+            unavailableContent = {
+                LazyColumn(contentPadding = PaddingValues(vertical = 8.dp)) {
+                    item { header() }
+                    item { offlineControls() }
+                }
+            },
+        )
+        return
     }
 
     Scaffold(
@@ -166,7 +177,7 @@ fun ReadableContentScreen(
 
 @Composable
 private fun StandaloneArticle(
-    html: String,
+    html: String?,
     bookmark: Bookmark,
     isRtl: Boolean,
     loadedFontSize: ReaderFontSize,
@@ -174,6 +185,8 @@ private fun StandaloneArticle(
     viewModel: ReadableContentViewModel,
     onBack: () -> Unit,
     openOriginal: (String) -> Unit,
+    openAnnotations: Boolean,
+    unavailableContent: @Composable () -> Unit,
 ) {
     val style by preferences.readerStyleFlow.collectAsStateWithLifecycle(ReaderStyle())
     val articleColors = style.background.readerColors(MaterialTheme.colorScheme)
@@ -193,7 +206,7 @@ private fun StandaloneArticle(
     val annotations by annotationFlow.collectAsStateWithLifecycle(emptyList())
     val navigation = remember(contentKey) { ArticleAnnotationNavigation() }
     val keyboard = LocalSoftwareKeyboardController.current
-    var showAnnotations by rememberSaveable(bookmarkId) { mutableStateOf(false) }
+    var showAnnotations by rememberSaveable(bookmarkId) { mutableStateOf(openAnnotations) }
     var highlightId by rememberSaveable(bookmarkId) { mutableStateOf<Long?>(null) }
     var editingNote by rememberSaveable(bookmarkId) { mutableStateOf<Long?>(null) }
     var noteDraft by rememberSaveable(bookmarkId) { mutableStateOf("") }
@@ -264,7 +277,13 @@ private fun StandaloneArticle(
     }
     Scaffold(
         topBar = {
-            Box(Modifier.windowInsetsPadding(WindowInsets.statusBars)) {
+            if (html == null) {
+                CompactScreenHeader(title = stringResource(R.string.reader_annotations), onBack = onBack) {
+                    androidx.compose.material3.TextButton(onClick = { showAnnotations = true }) {
+                        androidx.compose.material3.Text(stringResource(R.string.reader_annotations))
+                    }
+                }
+            } else Box(Modifier.windowInsetsPadding(WindowInsets.statusBars)) {
                 LinearProgressIndicator(
                     progress = { progress },
                     modifier = Modifier.fillMaxWidth().height(2.dp)
@@ -278,9 +297,17 @@ private fun StandaloneArticle(
     ) { paddingValues ->
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val viewport = Modifier.padding(paddingValues).fillMaxSize()
-            key(contentKey) {
+            if (html == null) {
+                Box(viewport) { unavailableContent() }
+            } else key(contentKey) {
+                val details = listOfNotNull(
+                    hostOf(url).takeIf(String::isNotBlank),
+                    bookmark.author.takeIf(String::isNotBlank),
+                    readingTimeLabel(bookmark.wordCount, 0f),
+                ).joinToString(" · ")
                 NativeArticleText(
                     html, isRtl, loadedFontSize.percent, viewport,
+                    heading = ReaderHeading(bookmark.title.ifBlank { hostOf(url) }, details),
                     onProgress = { progress = it },
                     savedPosition = position,
                     onPositionChanged = onPositionChanged,
@@ -315,7 +342,7 @@ private fun StandaloneArticle(
                     },
                 )
             }
-            ReaderControls(
+            if (html != null) ReaderControls(
                 visible = controlsVisible && activeHighlight == null && !noteCardOpen && !showAnnotations,
                 bookmark = bookmark,
                 progress = { progress },

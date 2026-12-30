@@ -15,12 +15,15 @@ class BookmarkAnnotations(private val database: BookmarksDatabase) {
 
     fun observeCount(bookmarkId: Int) = annotations.observeCount(bookmarkId)
 
-    suspend fun create(annotation: BookmarkAnnotation, url: String, expectedHtml: String): Long =
+    suspend fun create(annotation: BookmarkAnnotation, url: String, expectedHtml: String?): Long =
         database.withTransaction {
             val bookmark = database.bookmarksDao().getBookmarkById(annotation.bookmarkId)
-            val article = database.bookmarkHtmlDao().getBookmarkHtml(annotation.bookmarkId)
-            check(bookmark?.url == url && article?.url == url && article.readableContentHtml == expectedHtml) {
-                "The offline article changed"
+            check(bookmark?.url == url) { "The bookmark changed" }
+            if (annotation.isHighlight) {
+                val article = database.bookmarkHtmlDao().getBookmarkHtml(annotation.bookmarkId)
+                check(article?.url == url && article.readableContentHtml == expectedHtml) {
+                    "The offline article changed"
+                }
             }
             annotations.insert(annotation.copy(id = 0).toEntity())
         }

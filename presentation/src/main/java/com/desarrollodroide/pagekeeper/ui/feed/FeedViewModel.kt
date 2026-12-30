@@ -25,6 +25,8 @@ import java.io.File
 import java.io.IOException
 import androidx.paging.cachedIn
 import androidx.paging.PagingData
+import com.desarrollodroide.data.repository.LibraryQuickFilter
+import com.desarrollodroide.data.repository.LibrarySort
 import com.desarrollodroide.data.repository.LocalBookmarkLibrary
 import com.desarrollodroide.data.website.WebsiteFailure
 import com.desarrollodroide.pagekeeper.ui.components.success
@@ -112,6 +114,18 @@ class FeedViewModel(
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val continueReading = MutableStateFlow(false)
+    val quickFilter = MutableStateFlow(LibraryQuickFilter.NONE)
+    val librarySort = MutableStateFlow(LibrarySort.NEWEST)
+
+    fun toggleContinueReading() {
+        quickFilter.value = LibraryQuickFilter.NONE
+        continueReading.value = !continueReading.value
+    }
+
+    fun toggleQuickFilter(filter: LibraryQuickFilter) {
+        continueReading.value = false
+        quickFilter.value = if (quickFilter.value == filter) LibraryQuickFilter.NONE else filter
+    }
 
     val hasInProgressArticles = hiddenTagPreference.flatMapLatest { hidden ->
         localLibrary.countBookmarks(emptyList(), "", false, hidden?.id, continueReading = true)
@@ -126,7 +140,8 @@ class FeedViewModel(
     ) { tagIds, showOnlyHidden, hiddenTagId, query, inProgress ->
         val onlyHidden = showOnlyHidden && hiddenTagId != null
         FeedFilter(if (onlyHidden) emptyList() else tagIds, onlyHidden, hiddenTagId, query, inProgress)
-    }.distinctUntilChanged().shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
+    }.combine(quickFilter) { filter, status -> filter.copy(quickFilter = status) }
+        .distinctUntilChanged().shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
 
     val bookmarkCount: StateFlow<Int?> = feedFilter.flatMapLatest { filter ->
         localLibrary.countBookmarks(
@@ -135,11 +150,12 @@ class FeedViewModel(
             showOnlyHiddenTag = filter.showOnlyHidden,
             hiddenTagId = filter.hiddenTagId,
             continueReading = filter.continueReading,
+            quickFilter = filter.quickFilter,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    val bookmarksState: Flow<PagingData<Bookmark>> = combine(feedFilter, compactPreference, ::Pair)
-        .flatMapLatest { (filter, compact) ->
+    val bookmarksState: Flow<PagingData<Bookmark>> = combine(feedFilter, compactPreference, librarySort, ::Triple)
+        .flatMapLatest { (filter, compact, sort) ->
             localLibrary.getLocalPagingBookmarks(
                 tagIds = filter.tagIds,
                 searchText = filter.searchText,
@@ -147,6 +163,8 @@ class FeedViewModel(
                 hiddenTagId = filter.hiddenTagId,
                 continueReading = filter.continueReading,
                 includeAnnotationCount = !compact,
+                quickFilter = filter.quickFilter,
+                sort = sort,
             )
         }.cachedIn(viewModelScope)
 
@@ -310,6 +328,7 @@ class FeedViewModel(
     /** Back to the whole library: no search, no tags, out of the hidden tag view. */
     fun clearFilters() {
         continueReading.value = false
+        quickFilter.value = LibraryQuickFilter.NONE
         clearSearch()
         resetHiddenTagView()
         resetTags()
@@ -338,6 +357,7 @@ private data class FeedFilter(
     val hiddenTagId: Int?,
     val searchText: String,
     val continueReading: Boolean,
+    val quickFilter: LibraryQuickFilter = LibraryQuickFilter.NONE,
 )
 
 

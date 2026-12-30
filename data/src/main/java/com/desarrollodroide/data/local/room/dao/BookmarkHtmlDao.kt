@@ -2,18 +2,17 @@ package com.desarrollodroide.data.local.room.dao
 
 import androidx.room.Dao
 import kotlinx.coroutines.flow.Flow
-import androidx.room.Insert
-import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Upsert
 import com.desarrollodroide.data.local.room.entity.BookmarkHtmlEntity
 
 @Dao
 interface BookmarkHtmlDao {
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun insertOrUpdate(bookmarkHtml: BookmarkHtmlEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun insertOrUpdateAll(articles: List<BookmarkHtmlEntity>)
 
     @Query("SELECT * FROM bookmark_html WHERE id IN (:bookmarkIds)")

@@ -9,6 +9,10 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
 import android.text.style.ImageSpan
 import android.text.Selection
+import android.text.TextPaint
+import android.text.style.TypefaceSpan
+import android.text.style.QuoteSpan
+import android.os.Build
 import android.text.SpannableString
 import android.text.SpannableStringBuilder
 import android.text.Spanned
@@ -22,6 +26,9 @@ import android.view.View
 import android.view.ViewOutlineProvider
 import android.util.TypedValue
 import android.widget.ScrollView
+import android.widget.LinearLayout
+import android.text.style.StyleSpan
+import android.text.style.RelativeSizeSpan
 import android.widget.TextView
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -84,6 +91,7 @@ internal fun NativeArticleText(
     navigation: ArticleAnnotationNavigation = remember { ArticleAnnotationNavigation() },
     onSelection: (ArticleSelection, Boolean) -> Unit = { _, _ -> },
     onHighlightTap: (Long) -> Unit = {},
+    heading: ReaderHeading? = null,
 ) {
     val colors = style.background.readerColors(MaterialTheme.colorScheme)
     val typeface = remember(style.typeface) { Typeface.create(style.typeface.systemFamily, Typeface.NORMAL) }
@@ -181,7 +189,7 @@ internal fun NativeArticleText(
                     }
                 }
                 ArticleScrollView(
-                    context, textView, savedPosition,
+                    context, textView, savedPosition, heading != null,
                     { currentOnProgress(it) }, { currentOnPositionChanged(it) },
                 ).apply {
                     val finder = NativeArticleFind(this, textView, search)
@@ -193,7 +201,7 @@ internal fun NativeArticleText(
                         else {
                             textView.doOnLayout {
                                 val layout = textView.layout ?: return@doOnLayout
-                                scrollTo(0, textView.totalPaddingTop + layout.getLineTop(layout.getLineForOffset(offset)) - height / 4)
+                                scrollToLine(layout.getLineTop(layout.getLineForOffset(offset)))
                             }
                             true
                         }
@@ -205,7 +213,10 @@ internal fun NativeArticleText(
                 navigation.jump = null
             },
             update = { scrollView ->
-                val textView = scrollView.getChildAt(0) as NativeArticleHighlights
+                val textView = scrollView.textView
+                heading?.let {
+                    scrollView.updateHeading(it, textSizePx, colors.onSurface.toArgb(), horizontalPadding, verticalPadding)
+                }
                 if (textView.textSize != textSizePx) {
                     textView.setTextSize(TypedValue.COMPLEX_UNIT_PX, textSizePx)
                 }
@@ -233,6 +244,8 @@ internal fun NativeArticleText(
     }
 }
 
+internal data class ReaderHeading(val title: String, val details: String)
+
 private data class NativeArticleDocument(val text: Spanned, val plainText: String, val gap: ParagraphGap)
 private class ParagraphGap(var fraction: Float)
 
@@ -243,8 +256,9 @@ private data class ArticleImageBatch(val article: Spanned, val images: List<Arti
 @SuppressLint("ViewConstructor")
 private class ArticleScrollView(
     context: Context,
-    private val textView: NativeArticleHighlights,
+    val textView: NativeArticleHighlights,
     private val savedPosition: FloatArray,
+    includeHeading: Boolean,
     private val onProgress: (Float) -> Unit,
     private val onPositionChanged: (Float) -> Unit,
 ) : ScrollView(context) {
@@ -252,13 +266,50 @@ private class ArticleScrollView(
     private var imageAnchor: Pair<Int, Int>? = null
     private var appliedImages: ArticleImageBatch? = null
     var onVisibleArticleRange: ((IntRange) -> Unit)? = null
+    private val headerView = if (includeHeading) TextView(context) else null
+    private var renderedHeading: ReaderHeading? = null
+    private val bodyTop: Int get() = if (headerView == null) 0 else textView.top
+    private val scrollRange: Int get() = (getChildAt(0).height - height).coerceAtLeast(0)
+    private val bodyRange: Int get() = (scrollRange - bodyTop).coerceAtLeast(0)
 
     init {
         outlineProvider = ViewOutlineProvider.BOUNDS
         clipToOutline = true
         isVerticalScrollBarEnabled = false
         isFillViewport = true
-        addView(textView)
+        val header = headerView
+        if (header == null) addView(textView)
+        else addView(LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(header)
+            addView(textView)
+        })
+    }
+
+    fun updateHeading(heading: ReaderHeading, textSize: Float, color: Int, horizontal: Int, vertical: Int) {
+        val header = headerView ?: return
+        if (header.textSize != textSize) header.setTextSize(TypedValue.COMPLEX_UNIT_PX, textSize)
+        header.setTextColor(color)
+        header.setPadding(horizontal, vertical, horizontal, vertical)
+        if (heading == renderedHeading) return
+        renderedHeading = heading
+        header.text = SpannableStringBuilder().apply {
+            append(heading.title)
+            if (length > 0) {
+                setSpan(StyleSpan(Typeface.BOLD), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                setSpan(RelativeSizeSpan(1.45f), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            if (heading.details.isNotBlank()) {
+                append("\n")
+                val start = length
+                append(heading.details)
+                setSpan(RelativeSizeSpan(0.82f), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
+    }
+
+    fun scrollToLine(lineTop: Int) {
+        scrollTo(0, bodyTop + textView.totalPaddingTop + lineTop - height / 4)
     }
 
     fun updateArticle(document: NativeArticleDocument?, batch: ArticleImageBatch?, paragraphGap: Float) {
@@ -294,7 +345,7 @@ private class ArticleScrollView(
     private fun captureReflowAnchor() {
         if (imageAnchor != null) return
         textView.layout?.let { layout ->
-            val top = scrollY - textView.totalPaddingTop
+            val top = scrollY - bodyTop - textView.totalPaddingTop
             val line = layout.getLineForVertical(top)
             imageAnchor = layout.getLineStart(line) to (top - layout.getLineTop(line))
         }
@@ -310,25 +361,25 @@ private class ArticleScrollView(
             val target = if (anchor != null && layout != null) {
                 val line = layout.getLineForOffset(anchor.first.coerceAtMost(textView.length()))
                 val offset = anchor.second.coerceAtMost(layout.getLineBottom(line) - layout.getLineTop(line) - 1)
-                textView.totalPaddingTop + layout.getLineTop(line) + offset
+                bodyTop + textView.totalPaddingTop + layout.getLineTop(line) + offset
             } else {
-                (position * (textView.height - height).coerceAtLeast(0)).roundToInt()
+                if (position == 0f) 0 else bodyTop + (position * bodyRange).roundToInt()
             }
             imageAnchor = null
             scrollTo(0, target)
         }
         layingOut = false
-        textView.updateViewport(scrollY, height)
+        textView.updateViewport(scrollY - bodyTop, height)
         reportVisibleArticleRange()
         reportProgress()
     }
 
     override fun onScrollChanged(x: Int, y: Int, oldX: Int, oldY: Int) {
         super.onScrollChanged(x, y, oldX, oldY)
-        textView.updateViewport(y, height)
+        textView.updateViewport(y - bodyTop, height)
         reportVisibleArticleRange()
         reportProgress()
-        if (!layingOut && textView.tag != null && textView.height > height) {
+        if (!layingOut && textView.tag != null && scrollRange > 0) {
             onPositionChanged(savedPosition[0])
         }
     }
@@ -336,7 +387,7 @@ private class ArticleScrollView(
     fun reportVisibleArticleRange() {
         if (layingOut || textView.isLayoutRequested || height <= 0) return
         val layout = textView.layout ?: return
-        val top = scrollY - textView.totalPaddingTop
+        val top = scrollY - bodyTop - textView.totalPaddingTop
         val first = layout.getLineForVertical(top - height)
         val last = layout.getLineForVertical(top + height * 2)
         onVisibleArticleRange?.invoke(layout.getLineStart(first) until layout.getLineEnd(last))
@@ -344,9 +395,8 @@ private class ArticleScrollView(
 
     private fun reportProgress() {
         if (layingOut || textView.tag == null || height == 0 || width == 0) return
-        val range = textView.height - height
-        if (range > 0) savedPosition[0] = (scrollY.toFloat() / range).coerceIn(0f, 1f)
-        onProgress(articleProgress(scrollY, range, width))
+        if (bodyRange > 0) savedPosition[0] = ((scrollY - bodyTop).toFloat() / bodyRange).coerceIn(0f, 1f)
+        onProgress(articleProgress(scrollY, scrollRange, width))
     }
 }
 
@@ -356,9 +406,34 @@ private fun formatArticleText(html: String, paragraphGap: ParagraphGap): Spanned
         html,
         flags,
         { ColorDrawable(android.graphics.Color.TRANSPARENT).apply { setBounds(0, 0, 0, 0) } },
-        null,
+        { opening, tag, output, _ ->
+            if (tag.equals("shioricode", ignoreCase = true)) {
+                if (opening) {
+                    output.setSpan(CodeStart(), output.length, output.length, Spanned.SPAN_MARK_MARK)
+                } else {
+                    val mark = output.getSpans(0, output.length, CodeStart::class.java).lastOrNull()
+                    if (mark != null) {
+                        val start = output.getSpanStart(mark)
+                        output.removeSpan(mark)
+                        if (start < output.length) {
+                            output.setSpan(ArticleCodeSpan(), start, output.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        }
+                    }
+                }
+            }
+        },
     )
     return SpannableStringBuilder(parsed).apply {
+        getSpans(0, length, QuoteSpan::class.java).forEach { quote ->
+            val start = getSpanStart(quote)
+            val end = getSpanEnd(quote)
+            val flags = getSpanFlags(quote)
+            val tint = 0xff658781.toInt()
+            val stripe = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) QuoteSpan(tint, 3, 10)
+            else QuoteSpan(tint)
+            removeSpan(quote)
+            setSpan(stripe, start, end, flags)
+        }
         // Reserve an independent line for each image, including images nested in links.
         getSpans(0, length, ImageSpan::class.java).sortedByDescending(::getSpanStart).forEach { image ->
             val start = getSpanStart(image)
@@ -379,7 +454,9 @@ private fun formatArticleText(html: String, paragraphGap: ParagraphGap): Spanned
         for (index in 0 until length - 1) {
             if (this[index] == '\uFFFC') hasImage = true
             if (this[index] != '\n') continue
-            if (!hasImage && index > 0 && this[index - 1] != '\n') {
+            if (!hasImage && index > 0 && this[index - 1] != '\n' &&
+                getSpans(index - 1, index, ArticleCodeSpan::class.java).isEmpty()
+            ) {
                 val paragraphEnd = index + 1
                 val gap = LineHeightSpan { _, _, end, _, _, metrics ->
                     if (end == paragraphEnd) {
@@ -404,6 +481,15 @@ private fun formatArticleText(html: String, paragraphGap: ParagraphGap): Spanned
                 }, start, end, flags)
             }
         }
+    }
+}
+
+private class CodeStart
+
+private class ArticleCodeSpan : TypefaceSpan("monospace") {
+    override fun updateDrawState(ds: TextPaint) {
+        super.updateDrawState(ds)
+        ds.bgColor = (ds.color and 0x00ffffff) or 0x18000000
     }
 }
 
@@ -465,7 +551,7 @@ private class SelectableLinkMovement(
 private data class NativeMatches(val article: Spanned, val query: String, val ranges: List<IntRange>)
 
 private class NativeArticleFind(
-    private val scrollView: ScrollView,
+    private val scrollView: ArticleScrollView,
     private val textView: NativeArticleHighlights,
     private val search: ReaderSearch,
 ) {
@@ -505,7 +591,7 @@ private class NativeArticleFind(
             if (result !== current) return@doOnLayout
             val layout = textView.layout ?: return@doOnLayout
             val line = layout.getLineForOffset(current.ranges[active].first)
-            scrollView.scrollTo(0, textView.totalPaddingTop + layout.getLineTop(line) - scrollView.height / 4)
+            scrollView.scrollToLine(layout.getLineTop(line))
         }
     }
 }

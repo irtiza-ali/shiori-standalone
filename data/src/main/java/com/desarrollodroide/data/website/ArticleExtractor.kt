@@ -292,7 +292,25 @@ fun prepareArticleForReading(html: String, forNativeText: Boolean, showImages: B
             row.children().dropLast(1).forEach { it.appendText(" · ") }
             row.after("<br>")
         }
-        article.select("figcaption, pre").forEach { it.tagName("p") }
+        article.select("figcaption").forEach { it.tagName("p") }
+        article.select("pre").forEach { pre ->
+            val lines = pre.wholeText().replace("\r\n", "\n").replace('\r', '\n').trimEnd('\n').split('\n')
+            val code = pre.tagName("div").empty().appendElement("shioricode")
+            lines.forEachIndexed { index, line ->
+                if (index > 0) code.appendElement("br")
+                code.appendChild(TextNode(line.replace("\t", "    ").replace(' ', '\u00a0')))
+            }
+        }
+        article.select("code").forEach { it.tagName("shioricode") }
+        article.select("ol").forEach { list ->
+            var number = list.attr("start").toIntOrNull() ?: 1
+            list.children().filter { it.normalName() == "li" }.forEach { item ->
+                number = item.attr("value").toIntOrNull() ?: number
+                item.tagName("div").prependText("$number. ")
+                if (number < Int.MAX_VALUE) number++
+            }
+            list.tagName("div")
+        }
         // HtmlCompat recognizes div as a block. Keep figures together without adding blank lines.
         article.select("figure").forEach { it.tagName("div") }
     }
