@@ -18,6 +18,15 @@ class ReaderStyleTest {
     }
 
     @Test
+    fun eachBackgroundRoundTripsThroughSavedReaderStyle() {
+        for (background in ReaderBackground.entries) {
+            val style = ReaderStyle(background = background)
+            assertEquals(style, ReaderStyle.decode(style.encode()))
+        }
+        assertEquals(ReaderBackground.DARK, ReaderStyle.decode("DARK").background)
+    }
+
+    @Test
     fun missingOrUnrecognizedOptionsUseDefaultsIndependently() {
         assertEquals(ReaderStyle(), ReaderStyle.decode(null))
         assertEquals(

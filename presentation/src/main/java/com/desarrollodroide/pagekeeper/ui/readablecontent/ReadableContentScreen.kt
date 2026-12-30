@@ -66,6 +66,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.core.view.WindowCompat
+import com.desarrollodroide.pagekeeper.extensions.findActivity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -190,6 +195,7 @@ private fun StandaloneArticle(
 ) {
     val style by preferences.readerStyleFlow.collectAsStateWithLifecycle(ReaderStyle())
     val articleColors = style.background.readerColors(MaterialTheme.colorScheme)
+    if (html != null) ReaderSystemBars(articleColors.surface)
     val progressLabel = stringResource(R.string.reader_progress)
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -281,6 +287,8 @@ private fun StandaloneArticle(
             } else Box(Modifier.windowInsetsPadding(WindowInsets.statusBars)) {
                 LinearProgressIndicator(
                     progress = { progress },
+                    color = articleColors.primary,
+                    trackColor = articleColors.tertiaryContainer,
                     modifier = Modifier.fillMaxWidth().height(2.dp)
                         .semantics { contentDescription = progressLabel },
                     drawStopIndicator = {},
@@ -463,5 +471,25 @@ private fun StandaloneArticle(
             onRemove = { viewModel.removeTag(bookmarkId, it) },
             onClose = { showTags = false },
         )
+    }
+}
+
+
+@Composable
+private fun ReaderSystemBars(background: Color) {
+    val view = LocalView.current
+    if (view.isInEditMode) return
+    val window = view.context.findActivity()?.window ?: return
+    val darkIcons = background.luminance() > 0.179f
+    DisposableEffect(window, view, darkIcons) {
+        val controller = WindowCompat.getInsetsController(window, view)
+        val previousStatus = controller.isAppearanceLightStatusBars
+        val previousNavigation = controller.isAppearanceLightNavigationBars
+        controller.isAppearanceLightStatusBars = darkIcons
+        controller.isAppearanceLightNavigationBars = darkIcons
+        onDispose {
+            controller.isAppearanceLightStatusBars = previousStatus
+            controller.isAppearanceLightNavigationBars = previousNavigation
+        }
     }
 }

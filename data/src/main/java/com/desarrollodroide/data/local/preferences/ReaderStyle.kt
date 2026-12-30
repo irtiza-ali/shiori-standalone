@@ -1,6 +1,6 @@
 package com.desarrollodroide.data.local.preferences
 
-enum class ReaderBackground { APP, PAPER, SEPIA, DARK }
+enum class ReaderBackground { APP, PAPER, SEPIA, DARK, AMOLED, SLATE, SAGE, MIST }
 enum class ReaderTypeface { SERIF, SANS_SERIF, MONOSPACE }
 enum class ReaderSpacing { COMPACT, STANDARD, ROOMY }
 

@@ -18,7 +18,9 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -126,6 +128,9 @@ class ReaderControlsTest {
         rule.onNodeWithText("Sepia").performClick()
         rule.onNodeWithContentDescription("Larger text").performClick()
         rule.onNodeWithText("115%").assertIsDisplayed()
+        val amoled = rule.onNodeWithText("AMOLED black")
+        amoled.performScrollTo().performClick()
+        amoled.assertIsSelected()
         val activity = rule.activity
         rule.runOnIdle { activity.onBackPressedDispatcher.onBackPressed() }
         more.assertIsDisplayed()

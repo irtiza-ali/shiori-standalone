@@ -2,12 +2,15 @@ package com.desarrollodroide.pagekeeper.ui.readablecontent
 
 import androidx.compose.ui.res.stringResource
 import com.desarrollodroide.pagekeeper.R
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -39,6 +42,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -99,8 +103,8 @@ internal fun ReaderStyleCard(
                             enabled = index < ReaderFontSize.entries.lastIndex,
                         ) { Icon(Icons.Filled.ExpandLess, stringResource(R.string.reader_larger)) }
                     }
-                    StyleOptions(stringResource(R.string.reader_background), ReaderBackground.entries, style.background, listOf(stringResource(R.string.reader_background_app), stringResource(R.string.reader_background_paper), stringResource(R.string.reader_background_sepia), stringResource(R.string.reader_background_dark))) {
-                        onStyleChange { style -> style.copy(background = it) }
+                    ReaderBackgroundOptions(style.background) { background ->
+                        onStyleChange { it.copy(background = background) }
                     }
                     val spacing = listOf(stringResource(R.string.reader_spacing_compact), stringResource(R.string.reader_spacing_standard), stringResource(R.string.reader_spacing_roomy))
                     StyleOptions(stringResource(R.string.reader_line_spacing), ReaderSpacing.entries, style.lineSpacing, spacing) {
@@ -123,6 +127,52 @@ internal fun ReaderStyleCard(
                     }
                 }
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ReaderBackgroundOptions(selection: ReaderBackground, onSelect: (ReaderBackground) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Text(stringResource(R.string.reader_background), style = MaterialTheme.typography.labelLarge)
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        ReaderBackground.entries.forEach { background ->
+            val colors = background.readerColors(scheme)
+            val label = when (background) {
+                ReaderBackground.APP -> R.string.reader_background_app
+                ReaderBackground.PAPER -> R.string.reader_background_paper
+                ReaderBackground.SEPIA -> R.string.reader_background_sepia
+                ReaderBackground.DARK -> R.string.reader_background_dark
+                ReaderBackground.AMOLED -> R.string.reader_background_amoled
+                ReaderBackground.SLATE -> R.string.reader_background_slate
+                ReaderBackground.SAGE -> R.string.reader_background_sage
+                ReaderBackground.MIST -> R.string.reader_background_mist
+            }
+            FilterChip(
+                selected = background == selection,
+                onClick = { onSelect(background) },
+                label = { Text(stringResource(label)) },
+                leadingIcon = {
+                    Surface(
+                        modifier = Modifier.clearAndSetSemantics {},
+                        color = colors.surface,
+                        contentColor = colors.onSurface,
+                        shape = RoundedCornerShape(4.dp),
+                        border = BorderStroke(1.dp, colors.onSurface.copy(alpha = 0.36f)),
+                    ) {
+                        Text(
+                            text = "Aa",
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    }
+                },
+                modifier = Modifier.semantics { role = Role.RadioButton },
+            )
         }
     }
 }

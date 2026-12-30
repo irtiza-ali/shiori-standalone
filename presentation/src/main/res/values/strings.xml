@@ -173,6 +173,10 @@
     <string name="reader_background_paper">Paper</string>
     <string name="reader_background_sepia">Sepia</string>
     <string name="reader_background_dark">Dark</string>
+    <string name="reader_background_amoled">AMOLED black</string>
+    <string name="reader_background_slate">Slate</string>
+    <string name="reader_background_sage">Sage</string>
+    <string name="reader_background_mist">Mist</string>
     <string name="reader_spacing_compact">Compact</string>
     <string name="reader_spacing_standard">Standard</string>
     <string name="reader_spacing_roomy">Roomy</string>

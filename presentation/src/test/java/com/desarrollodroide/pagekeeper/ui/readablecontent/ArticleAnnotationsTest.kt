@@ -1,5 +1,7 @@
 package com.desarrollodroide.pagekeeper.ui.readablecontent
 
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import com.desarrollodroide.data.local.preferences.ReaderBackground
@@ -53,25 +55,44 @@ class ArticleAnnotationsTest {
     }
 
     @Test
-    fun palettesUseReadableInkOnPaperSepiaCharcoalAndBlack() {
-        val surfaces = listOf(
-            Color.White to ReaderBackground.PAPER,
-            Color(0xFFF1E4CA) to ReaderBackground.SEPIA,
-            Color(0xFF191A1C) to ReaderBackground.DARK,
-            Color.Black to ReaderBackground.APP,
-        )
-        for (color in HighlightColor.entries) {
-            for ((surface, background) in surfaces) {
-                val ink = color.ink(surface, background)
-                val low = minOf(ink.text.luminance(), ink.background.luminance())
-                val high = maxOf(ink.text.luminance(), ink.background.luminance())
-                assertTrue((high + 0.05f) / (low + 0.05f) >= 4.5f)
+    fun highlightInkHasReadableContrastOnEveryReaderBackground() {
+        for (base in listOf(lightColorScheme(), darkColorScheme())) {
+            for (background in ReaderBackground.entries) {
+                val surface = background.readerColors(base).surface
+                for (color in HighlightColor.entries) {
+                    val ink = color.ink(surface, background)
+                    assertTrue(contrast(ink.text, ink.background) >= 4.5f, "$color on $background")
+                }
             }
         }
         assertNotEquals(
-            HighlightColor.YELLOW.ink(surfaces[0].first, surfaces[0].second).background,
-            HighlightColor.YELLOW.ink(surfaces[1].first, surfaces[1].second).background,
+            HighlightColor.YELLOW.ink(Color.White, ReaderBackground.PAPER).background,
+            HighlightColor.YELLOW.ink(Color(0xFFF1E4CA), ReaderBackground.SEPIA).background,
         )
+    }
+
+    @Test
+    fun readerPalettesHaveReadableBodyAndLinkColorsAndAmoledIsPureBlack() {
+        val light = lightColorScheme()
+        val dark = darkColorScheme()
+        for (background in ReaderBackground.entries.filterNot { it == ReaderBackground.APP }) {
+            val colors = background.readerColors(light)
+            val night = background.readerColors(dark)
+            assertEquals(colors.surface, night.surface)
+            assertEquals(colors.onSurface, night.onSurface)
+            assertEquals(colors.primary, night.primary)
+            assertTrue(contrast(colors.onSurface, colors.surface) >= 4.5f, "$background body text")
+            assertTrue(contrast(colors.primary, colors.surface) >= 4.5f, "$background link text")
+            assertTrue(contrast(colors.onSurface, colors.surfaceContainerHigh) >= 4.5f, "$background panels")
+        }
+        assertEquals(Color.Black, ReaderBackground.AMOLED.readerColors(light).surface)
+        assertEquals(Color.Black, ReaderBackground.AMOLED.readerColors(dark).surface)
+    }
+
+    private fun contrast(a: Color, b: Color): Float {
+        val low = minOf(a.luminance(), b.luminance())
+        val high = maxOf(a.luminance(), b.luminance())
+        return (high + 0.05f) / (low + 0.05f)
     }
 
     private fun highlight(text: String, start: Int, end: Int): BookmarkAnnotation {
