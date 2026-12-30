@@ -101,7 +101,8 @@ internal object ArticleExtractor {
                 ".newsletter-signup, .cookie-banner, .advertisement, .adsbygoogle, " +
                 ".more-to-explore, .article-tease, .article-bottom-email-signup, " +
                 ".article-share-container, .feedback-solicitation, .j-icon, .jstor-logo, .entry-tags, " +
-                ".comments, #comments, .comment-list, .comments-area, #disqus_thread, .link-directory",
+                ".comments, #comments, .comment-list, .comments-area, #disqus_thread, .link-directory, " +
+                "[data-gu-name=pullquote]",
         ).remove()
         page.select("ul, ol").forEach { list ->
             if (list.parent()?.closest("ul, ol") != null ||
@@ -166,7 +167,7 @@ internal object ArticleExtractor {
         return cleaned.html()
     }
 
-    private val bodySelector = "[itemprop~=articleBody], .entry-content, .post-content, .article-body"
+    private val bodySelector = "[itemprop~=articleBody], .entry-content, .post-content, .article-body, article [data-gu-name=body]"
     private val articleSelector = "article, [role=article]"
     private val mainSelector = "main, [role=main]"
 
@@ -272,7 +273,7 @@ fun prepareArticleForReading(html: String, forNativeText: Boolean, showImages: B
     val page = Jsoup.parseBodyFragment(html)
     page.outputSettings().prettyPrint(false)
     val article = page.body()
-    article.select("video, audio, svg, iframe, source, object, embed").remove()
+    article.select("video, audio, svg, iframe, source, object, embed, [data-testid=audio-player]").remove()
     when {
         !showImages -> article.select("img").remove()
         forNativeText -> article.select("img").forEach { image ->
@@ -370,11 +371,12 @@ internal fun staticArticleImageMime(bytes: ByteArray): String? {
 }
 
 private val listenPrompt = Regex("Listen to this (essay|article)", RegexOption.IGNORE_CASE)
+private val playerSpeed = Regex("Listen\\s*\\d(?:[.,]\\d+)?[x×]", RegexOption.IGNORE_CASE)
 private val listenDuration = Regex("[0-9]+[ -]min(?:ute)?s? listen", RegexOption.IGNORE_CASE)
 
 private fun Element.tidyArticleBlocks() {
-    select("p, h1, h2, h3, h4, h5, h6, figure").filter {
-        it.text().all { character -> character.isWhitespace() || character in "\u200b\u200c\u200d\ufeff" } && it.selectFirst("img, video, audio") == null
+    select("p, div, h1, h2, h3, h4, h5, h6, figure, figcaption, blockquote").filter {
+        it.text().all { character -> character.isWhitespace() || character in "\u200b\u200c\u200d\ufeff" } && it.selectFirst("img, video, audio, hr") == null
     }.forEach(Element::remove)
 
     val headings = "h1, h2, h3, h4, h5, h6"
@@ -397,6 +399,15 @@ private fun Element.tidyArticleBlocks() {
             prompt.remove()
         }
     }
+
+    select("p, div, span").filter { playerSpeed.matches(it.text()) }
+        .forEach { label ->
+            val controls = label.nextElementSibling() ?: return@forEach
+            if (controls.text().equals("Seek", ignoreCase = true)) {
+                controls.remove()
+                label.remove()
+            }
+        }
 
     select("br").forEach { br ->
         val previous = br.previousSignificantSibling()

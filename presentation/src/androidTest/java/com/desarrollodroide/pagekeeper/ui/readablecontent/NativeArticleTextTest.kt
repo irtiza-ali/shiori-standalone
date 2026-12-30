@@ -1,6 +1,10 @@
 package com.desarrollodroide.pagekeeper.ui.readablecontent
 
+import android.graphics.Bitmap
 import android.text.Spanned
+import android.text.style.ImageSpan
+import java.io.ByteArrayOutputStream
+import java.util.Base64
 import android.text.method.ArrowKeyMovementMethod
 import com.desarrollodroide.model.BookmarkAnnotation
 import com.desarrollodroide.model.HighlightColor
@@ -106,6 +110,62 @@ class NativeArticleTextTest {
             assertTrue(navigation.jump?.invoke(annotation.id) == true)
         }
         rule.waitUntil(10_000) { rule.runOnIdle { (reader()?.scrollY ?: 0) > 0 } }
+    }
+
+    @Test
+    fun loadedImagesTakeTheirOwnLinesAndLeaveRoomForFollowingText() {
+        val bitmap = Bitmap.createBitmap(320, 160, Bitmap.Config.ARGB_8888)
+        bitmap.eraseColor(android.graphics.Color.RED)
+        val png = ByteArrayOutputStream().apply { bitmap.compress(Bitmap.CompressFormat.PNG, 100, this) }
+        bitmap.recycle()
+        val image = """<img src="data:image/png;base64,${Base64.getEncoder().encodeToString(png.toByteArray())}">"""
+        val html = "<p>Before image$image After image</p>" +
+            "<p>A separate paragraph keeps the next illustration far below the initial viewport.</p>".repeat(40) +
+            "<p>Before second$image After second</p>"
+        rule.setContent {
+            ShioriTheme {
+                NativeArticleText(
+                    html = html, isRtl = false, fontSizePercent = 100,
+                    modifier = Modifier.width(300.dp).height(350.dp), onProgress = {},
+                )
+            }
+        }
+
+        fun awaitImage(index: Int) = rule.waitUntil(15_000) {
+            rule.runOnIdle {
+                val view = reader()?.getChildAt(0) as? TextView
+                val text = view?.text as? Spanned
+                val spans = text?.let { source ->
+                    source.getSpans(0, source.length, ImageSpan::class.java).sortedBy(source::getSpanStart)
+                }.orEmpty()
+                spans.getOrNull(index)?.drawable?.bounds?.height()?.let { it > 0 } == true && view?.layout != null
+            }
+        }
+
+        fun checkImage(index: Int, before: String, after: String) {
+            val scroll = requireNotNull(reader())
+            val view = scroll.getChildAt(0) as TextView
+            val text = view.text as Spanned
+            val layout = view.layout
+            val span = text.getSpans(0, text.length, ImageSpan::class.java).sortedBy(text::getSpanStart)[index]
+            val line = layout.getLineForOffset(text.getSpanStart(span))
+            assertTrue(layout.getLineForOffset(text.indexOf(before)) < line)
+            assertTrue(layout.getLineForOffset(text.indexOf(after)) > line)
+            assertTrue(layout.getLineBottom(line) - layout.getLineTop(line) >= span.drawable.bounds.height())
+        }
+
+        awaitImage(0)
+        rule.runOnIdle {
+            checkImage(0, "Before image", "After image")
+            val scroll = requireNotNull(reader())
+            val view = scroll.getChildAt(0) as TextView
+            scroll.scrollTo(0, view.height - scroll.height)
+        }
+        awaitImage(1)
+        rule.runOnIdle {
+            checkImage(0, "Before image", "After image")
+            checkImage(1, "Before second", "After second")
+        }
     }
 
     private fun reader(): ScrollView? =

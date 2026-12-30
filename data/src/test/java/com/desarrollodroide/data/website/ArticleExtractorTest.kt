@@ -149,6 +149,38 @@ class ArticleExtractorTest {
     }
 
     @Test
+    fun `picks the Guardian article body and excludes repeated pull quotes`() {
+        val body = "The research team catalogued the archive and described its findings in a new public report. ".repeat(5)
+        val page = Jsoup.parse(
+            """<article><header><p>Newsletter and headlines</p></header>
+                <div data-gu-name="body"><p>$body</p>
+                <div data-gu-name="pullquote">A duplicate quotation appears here.</div>
+                <p>They published the report on Tuesday.</p></div></article>""",
+            "https://www.theguardian.com/society/sample",
+        )
+
+        val html = ArticleExtractor.extract(page)
+        assertTrue("They published the report on Tuesday." in html)
+        assertFalse("Newsletter and headlines" in html)
+        assertFalse("A duplicate quotation appears here." in html)
+    }
+
+    @Test
+    fun `reader removes old audio player labels and empty nested blocks`() {
+        val html = "<p>First paragraph.</p><div>Listen1.0x</div><div>Seek</div>" +
+            "<div><div><br><br></div></div><p>Second paragraph.</p><p>Seek</p>"
+        for (native in listOf(false, true)) {
+            val result = prepareArticleForReading(html, forNativeText = native)
+            assertFalse("Listen1.0x" in result)
+            assertFalse("<div>" in result)
+            assertEquals(
+                listOf("First paragraph.", "Second paragraph.", "Seek"),
+                Jsoup.parseBodyFragment(result).select("p").eachText(),
+            )
+        }
+    }
+
+    @Test
     fun `finds article body and preserves paragraphs with inline text and list-only guides`() {
         val page = Jsoup.parse(
             "<main><article><p>Short card</p></article><div itemprop='articleBody'>" +

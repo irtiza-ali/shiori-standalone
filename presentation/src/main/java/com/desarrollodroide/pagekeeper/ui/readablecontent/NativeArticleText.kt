@@ -8,7 +8,9 @@ import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
 import android.text.style.ImageSpan
+import android.text.Selection
 import android.text.SpannableString
+import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.Spannable
 import android.text.method.ArrowKeyMovementMethod
@@ -213,14 +215,9 @@ internal fun NativeArticleText(
                 textView.setLinkTextColor(colors.primary.toArgb())
                 textView.setPadding(horizontalPadding, verticalPadding, horizontalPadding, verticalPadding)
                 textView.textDirection = if (isRtl) View.TEXT_DIRECTION_RTL else View.TEXT_DIRECTION_LTR
-                if (textView.tag !== article) {
-                    textView.tag = article
-                    textView.setText(article, TextView.BufferType.SPANNABLE)
-                }
+                scrollView.updateArticle(document, images?.takeIf { it.article === article }, style.paragraphGap)
                 scrollView.onVisibleArticleRange = { viewport.value = it }
                 scrollView.reportVisibleArticleRange()
-                document?.gap?.let { gap -> scrollView.updateParagraphGap(gap, style.paragraphGap) }
-                scrollView.applyImages(images?.takeIf { it.article === article })
                 textView.applyHighlights(anchors?.takeIf { it.first === article }?.second.orEmpty())
                 val finder = scrollView.getTag(com.desarrollodroide.pagekeeper.R.id.article_finder) as NativeArticleFind
                 finder.update(
@@ -252,10 +249,8 @@ private class ArticleScrollView(
     private val onPositionChanged: (Float) -> Unit,
 ) : ScrollView(context) {
     private var layingOut = false
-    private var scrolledArticle = false
     private var imageAnchor: Pair<Int, Int>? = null
     private var appliedImages: ArticleImageBatch? = null
-    private val installedSpans = mutableMapOf<ImageSpan, ImageSpan>()
     var onVisibleArticleRange: ((IntRange) -> Unit)? = null
 
     init {
@@ -266,33 +261,34 @@ private class ArticleScrollView(
         addView(textView)
     }
 
-    fun applyImages(batch: ArticleImageBatch?) {
-        if (batch == null || batch === appliedImages) return
-        val text = textView.text as? Spannable ?: return
-        if (appliedImages?.article !== batch.article) installedSpans.clear()
-        if (scrolledArticle || appliedImages != null) captureReflowAnchor()
-        for ((placeholder, drawable) in batch.images) {
-            val installed = installedSpans[placeholder]
-            if (installed?.drawable === drawable) continue
-            val start = batch.article.getSpanStart(placeholder)
-            val end = batch.article.getSpanEnd(placeholder)
-            if (start < 0 || end > text.length) continue
-            text.removeSpan(installed ?: placeholder)
-            val span = ImageSpan(drawable, placeholder.source.orEmpty())
-            text.setSpan(span, start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            installedSpans[placeholder] = span
+    fun updateArticle(document: NativeArticleDocument?, batch: ArticleImageBatch?, paragraphGap: Float) {
+        val article = document?.text
+        val sameArticle = textView.tag === article
+        val gapChanged = document != null && document.gap.fraction != paragraphGap
+        if (sameArticle && batch === appliedImages && !gapChanged) return
+
+        val selectionStart = textView.selectionStart
+        val selectionEnd = textView.selectionEnd
+        if (sameArticle && article != null) captureReflowAnchor() else imageAnchor = null
+        document?.gap?.fraction = paragraphGap
+        textView.tag = article
+        // Changing ImageSpans in the displayed Spannable can leave Android's cached line
+        // blocks at their pre-image offsets. Install the entire batch in a fresh buffer.
+        val rendered = if (batch == null) article else SpannableString(batch.article).apply {
+            for ((placeholder, drawable) in batch.images) {
+                val start = getSpanStart(placeholder)
+                val end = getSpanEnd(placeholder)
+                if (start >= 0 && end > start) {
+                    removeSpan(placeholder)
+                    setSpan(ImageSpan(drawable, placeholder.source.orEmpty()), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+            }
+        }
+        textView.setText(rendered, TextView.BufferType.SPANNABLE)
+        if (sameArticle && selectionStart >= 0 && selectionEnd >= 0 && selectionStart != selectionEnd) {
+            (textView.text as? Spannable)?.let { Selection.setSelection(it, selectionStart, selectionEnd) }
         }
         appliedImages = batch
-        requestLayout()
-    }
-
-    fun updateParagraphGap(gap: ParagraphGap, fraction: Float) {
-        if (gap.fraction == fraction) return
-        captureReflowAnchor()
-        gap.fraction = fraction
-        // TextView rebuilds its layout while keeping the existing characters and image spans.
-        textView.setText(textView.text, TextView.BufferType.SPANNABLE)
-        requestLayout()
     }
 
     private fun captureReflowAnchor() {
@@ -333,7 +329,6 @@ private class ArticleScrollView(
         reportVisibleArticleRange()
         reportProgress()
         if (!layingOut && textView.tag != null && textView.height > height) {
-            scrolledArticle = true
             onPositionChanged(savedPosition[0])
         }
     }
@@ -363,7 +358,22 @@ private fun formatArticleText(html: String, paragraphGap: ParagraphGap): Spanned
         { ColorDrawable(android.graphics.Color.TRANSPARENT).apply { setBounds(0, 0, 0, 0) } },
         null,
     )
-    return (parsed as? Spannable ?: SpannableString(parsed)).apply {
+    return SpannableStringBuilder(parsed).apply {
+        // Reserve an independent line for each image, including images nested in links.
+        getSpans(0, length, ImageSpan::class.java).sortedByDescending(::getSpanStart).forEach { image ->
+            val start = getSpanStart(image)
+            val end = getSpanEnd(image)
+            if (end < length && this[end] != '\n') insert(end, "\n")
+            if (start > 0 && this[start - 1] != '\n') insert(start, "\n")
+        }
+        var breakCount = 0
+        for (index in length - 1 downTo 0) {
+            if (this[index] == '\n') {
+                if (++breakCount > 2) delete(index, index + 1)
+            } else {
+                breakCount = 0
+            }
+        }
         // Add space after the last line of each text block without expanding wrapped lines.
         var hasImage = false
         for (index in 0 until length - 1) {
