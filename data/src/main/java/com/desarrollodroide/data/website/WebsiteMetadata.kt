@@ -264,11 +264,17 @@ internal fun websiteDownloadUrl(link: String): HttpUrl? {
     return httpsUrl.takeIf(::isWebsiteUrl)
 }
 
+// Keep OkHttp's default for Guardian requests, as in builds before the custom user agent.
+internal fun Request.withWebsiteUserAgent(): Request = when (url.host) {
+    "theguardian.com", "www.theguardian.com", "i.guim.co.uk" -> this
+    else -> newBuilder().header("User-Agent", WEBSITE_USER_AGENT).build()
+}
+
 private fun publicWebsiteClient() = OkHttpClient.Builder()
     .addInterceptor { chain ->
         val request = chain.request()
         if (!isWebsiteUrl(request.url)) throw UnsupportedWebsiteAddress()
-        chain.proceed(request.newBuilder().header("User-Agent", WEBSITE_USER_AGENT).build())
+        chain.proceed(request.withWebsiteUserAgent())
     }
     .followSslRedirects(false)
     .dns(object : Dns {

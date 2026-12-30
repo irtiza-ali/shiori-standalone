@@ -8,6 +8,7 @@ import okhttp3.Call
 import okhttp3.EventListener
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.ResponseBody.Companion.toResponseBody
 import okhttp3.mockwebserver.MockResponse
@@ -25,6 +26,20 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class WebsiteMetadataTest {
+    @Test
+    fun `Guardian requests keep the standard OkHttp user agent`() {
+        val headers = { host: String ->
+            Request.Builder().url("https://$host/article").header("Accept", "text/html").build()
+                .withWebsiteUserAgent()
+        }
+        listOf("theguardian.com", "www.theguardian.com", "i.guim.co.uk").forEach { host ->
+            assertNull(headers(host).header("User-Agent"))
+            assertEquals("text/html", headers(host).header("Accept"))
+        }
+        assertEquals("Mozilla/5.0 (Android) ShioriStandalone/1.0", headers("example.com").header("User-Agent"))
+        assertEquals("Mozilla/5.0 (Android) ShioriStandalone/1.0", headers("www.theguardian.com.example.com").header("User-Agent"))
+    }
+
     @Test
     fun `website downloads reject special-use networks`() {
         val specialUse = listOf(
