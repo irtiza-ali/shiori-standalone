@@ -78,7 +78,6 @@ class LocalBookmarkLibrary(
         showOnlyHiddenTag: Boolean,
         hiddenTagId: Int?,
         continueReading: Boolean = false,
-        includeAnnotationCount: Boolean = true,
         quickFilter: LibraryQuickFilter = LibraryQuickFilter.NONE,
         sort: LibrarySort = LibrarySort.NEWEST,
     ): Flow<PagingData<Bookmark>> {
@@ -89,15 +88,15 @@ class LocalBookmarkLibrary(
             pagingSourceFactory = {
                 when {
                     sort != LibrarySort.NEWEST -> bookmarks.getSortedPagingBookmarks(
-                        query, ids, ids.isNotEmpty(), showOnlyHiddenTag, hiddenTagId, includeAnnotationCount,
+                        query, ids, ids.isNotEmpty(), showOnlyHiddenTag, hiddenTagId,
                         quickFilter = quickFilter.ordinal, sortOrder = sort.ordinal, continueReading = continueReading,
                     )
                     continueReading -> bookmarks.getContinueReadingPagingBookmarks(
-                        query, ids, ids.isNotEmpty(), showOnlyHiddenTag, hiddenTagId, includeAnnotationCount,
+                        query, ids, ids.isNotEmpty(), showOnlyHiddenTag, hiddenTagId,
                         quickFilter = quickFilter.ordinal,
                     )
                     else -> bookmarks.getFilteredPagingBookmarks(
-                        query, ids, ids.isNotEmpty(), showOnlyHiddenTag, hiddenTagId, includeAnnotationCount,
+                        query, ids, ids.isNotEmpty(), showOnlyHiddenTag, hiddenTagId,
                         quickFilter = quickFilter.ordinal,
                     )
                 }

@@ -62,9 +62,14 @@
     <string name="backup_import_replace">Replace…</string>
     <string name="library_download_queued">Library downloads queued</string>
     <string name="library_download_failed">Could not queue library downloads</string>
-    <plurals name="bookmark_annotation_count">
-        <item quantity="one">%d annotation</item>
-        <item quantity="other">%d annotations</item>
+    <string name="bookmark_annotation_summary">%1$s · %2$s</string>
+    <plurals name="bookmark_note_count">
+        <item quantity="one">%d note</item>
+        <item quantity="other">%d notes</item>
+    </plurals>
+    <plurals name="bookmark_highlight_count">
+        <item quantity="one">%d highlight</item>
+        <item quantity="other">%d highlights</item>
     </plurals>
     <string name="bookmark_add_link">Add a link</string>
     <string name="bookmark_share_title">Save to Shiori</string>

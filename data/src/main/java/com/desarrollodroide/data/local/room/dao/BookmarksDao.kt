@@ -55,10 +55,17 @@ private const val BOOKMARK_FILTER = """
 
 private const val IN_PROGRESS = " AND has_content = 1 AND reading_progress > 0.01 AND reading_progress < 0.99"
 
+// Use the same whitespace set as Kotlin's isNullOrBlank in the reader's Notes tab.
 private const val PAGE_COLUMNS = """
-    SELECT bookmarks.*, CASE WHEN :includeAnnotationCount THEN (
-        SELECT COUNT(*) FROM bookmark_annotations WHERE bookmarkId = bookmarks.id
-    ) ELSE 0 END AS annotationCount FROM bookmarks
+    SELECT bookmarks.*,
+        (SELECT COUNT(*) FROM bookmark_annotations WHERE bookmarkId = bookmarks.id
+            AND length(trim(note, char(
+                9, 10, 11, 12, 13, 28, 29, 30, 31, 32, 160, 5760, 8192, 8193, 8194, 8195, 8196,
+                8197, 8198, 8199, 8200, 8201, 8202, 8232, 8233, 8239, 8287, 12288
+            ))) > 0) AS noteCount,
+        (SELECT COUNT(*) FROM bookmark_annotations WHERE bookmarkId = bookmarks.id
+            AND startOffset IS NOT NULL) AS highlightCount
+    FROM bookmarks
 """
 
 @Dao
@@ -178,7 +185,6 @@ interface BookmarksDao {
     filterByTags: Boolean,
     onlyHiddenTag: Boolean,
     hiddenTagId: Int?,
-    includeAnnotationCount: Boolean = true,
     selectedTagCount: Int = tagIds.distinct().size,
     quickFilter: Int = 0,
     articleQuery: String = articleSearchQuery(searchText),
@@ -192,7 +198,6 @@ interface BookmarksDao {
     filterByTags: Boolean,
     onlyHiddenTag: Boolean,
     hiddenTagId: Int?,
-    includeAnnotationCount: Boolean = true,
     selectedTagCount: Int = tagIds.distinct().size,
     quickFilter: Int = 0,
     articleQuery: String = articleSearchQuery(searchText),
@@ -210,7 +215,6 @@ interface BookmarksDao {
     filterByTags: Boolean,
     onlyHiddenTag: Boolean,
     hiddenTagId: Int?,
-    includeAnnotationCount: Boolean = true,
     selectedTagCount: Int = tagIds.distinct().size,
     quickFilter: Int = 0,
     articleQuery: String = articleSearchQuery(searchText),
@@ -221,22 +225,22 @@ interface BookmarksDao {
   // Paging operations
 
   @Transaction
-  @Query("SELECT *, 0 AS annotationCount FROM bookmarks")
+  @Query("SELECT *, 0 AS noteCount, 0 AS highlightCount FROM bookmarks")
   fun getAllWithTags(): Flow<List<BookmarkWithTags>>
 
   @Query("SELECT * FROM bookmarks WHERE id = :id")
   fun observeBookmark(id: Int): Flow<BookmarkEntity?>
 
   @Transaction
-  @Query("SELECT *, 0 AS annotationCount FROM bookmarks WHERE id = :id")
+  @Query("SELECT *, 0 AS noteCount, 0 AS highlightCount FROM bookmarks WHERE id = :id")
   fun observeBookmarkWithTags(id: Int): Flow<BookmarkWithTags?>
 
   @Transaction
-  @Query("SELECT *, 0 AS annotationCount FROM bookmarks WHERE id = :id")
+  @Query("SELECT *, 0 AS noteCount, 0 AS highlightCount FROM bookmarks WHERE id = :id")
   suspend fun getBookmarkWithTags(id: Int): BookmarkWithTags?
 
   @Transaction
-  @Query("SELECT *, 0 AS annotationCount FROM bookmarks WHERE id IN (:ids)")
+  @Query("SELECT *, 0 AS noteCount, 0 AS highlightCount FROM bookmarks WHERE id IN (:ids)")
   suspend fun getBookmarksWithTags(ids: List<Int>): List<BookmarkWithTags>
 
   @Query("SELECT * FROM bookmarks WHERE id = :bookmarkId")

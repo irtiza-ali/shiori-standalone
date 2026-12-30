@@ -27,7 +27,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
@@ -96,37 +95,15 @@ fun FullBookmarkView(
             modifier = Modifier.padding(start = 16.dp, end = 12.dp, top = 4.dp, bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = host,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                if (bookmark.annotationCount > 0) {
-                    val open = actions.onOpenAnnotations
-                    val modifier = Modifier.weight(1f, fill = false)
-                    Text(
-                        text = pluralStringResource(
-                            R.plurals.bookmark_annotation_count,
-                            bookmark.annotationCount,
-                            bookmark.annotationCount,
-                        ),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (open != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = if (open == null) modifier else modifier.clickable(
-                            role = Role.Button,
-                            onClickLabel = stringResource(R.string.reader_annotations),
-                            onClick = { open(bookmark) },
-                        ).padding(vertical = 2.dp),
-                    )
-                }
-            }
+            Text(
+                text = host,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
             BookmarkReadingTime(bookmark)
+            BookmarkAnnotationSummary(bookmark, actions.onOpenAnnotations)
             CompositionLocalProvider(
                 LocalLayoutDirection provides if (isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
             ) {

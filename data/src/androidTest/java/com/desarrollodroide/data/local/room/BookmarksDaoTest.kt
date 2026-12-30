@@ -10,6 +10,7 @@ import com.desarrollodroide.data.local.room.entity.BookmarkWithTags
 import com.desarrollodroide.data.local.room.entity.TagEntity
 import com.desarrollodroide.data.local.room.entity.toEntity
 import com.desarrollodroide.model.BookmarkAnnotation
+import com.desarrollodroide.model.HighlightColor
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -43,7 +44,7 @@ class BookmarksDaoTest {
             assertPage(emptyList(), false, listOf(3, 1))
             assertPage(listOf(reading.id), false, listOf(1))
             assertPage(listOf(hidden.id), false, emptyList())
-            assertPage(listOf(reading.id, hidden.id), false, listOf(1))
+            assertPage(listOf(reading.id, hidden.id), false, emptyList())
             assertPage(listOf(reading.id), true, listOf(2))
 
             val article = BookmarkHtmlEntity(1, bookmark(1).url, "<p>Saved article</p>")
@@ -59,7 +60,7 @@ class BookmarksDaoTest {
     }
 
     @Test
-    fun pagingShowsTheAnnotationCountForEachBookmark() = runBlocking {
+    fun pagingShowsSeparateNoteAndHighlightCounts() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(
             InstrumentationRegistry.getInstrumentation().targetContext, BookmarksDatabase::class.java,
         ).build()
@@ -68,17 +69,22 @@ class BookmarksDaoTest {
             dao.insertAll(listOf(bookmark(1), bookmark(2)))
             val annotations = db.annotationsDao()
             annotations.insert(BookmarkAnnotation(bookmarkId = 1, note = "First").toEntity())
-            val secondId = annotations.insert(BookmarkAnnotation(bookmarkId = 1, note = "Second").toEntity())
+            val highlight = BookmarkAnnotation(
+                bookmarkId = 1, startOffset = 0, endOffset = 5, quote = "Quote",
+                color = HighlightColor.YELLOW, note = "Attached note",
+            )
+            val highlightId = annotations.insert(highlight.toEntity())
+            annotations.insert(highlight.copy(note = null).toEntity())
 
-            suspend fun counts(): Map<Int, Int> {
+            suspend fun counts(): Map<Int, Pair<Int, Int>> {
                 val page = dao.getFilteredPagingBookmarks("", emptyList(), false, false, null)
                     .load(PagingSource.LoadParams.Refresh(null, 30, false)) as PagingSource.LoadResult.Page
-                return page.data.associate { it.bookmark.id to it.annotationCount }
+                return page.data.associate { it.bookmark.id to (it.noteCount to it.highlightCount) }
             }
 
-            assertEquals(mapOf(2 to 0, 1 to 2), counts())
-            annotations.delete(secondId, 1)
-            assertEquals(mapOf(2 to 0, 1 to 1), counts())
+            assertEquals(mapOf(2 to (0 to 0), 1 to (2 to 2)), counts())
+            annotations.delete(highlightId, 1)
+            assertEquals(mapOf(2 to (0 to 0), 1 to (1 to 1)), counts())
         } finally {
             db.close()
         }

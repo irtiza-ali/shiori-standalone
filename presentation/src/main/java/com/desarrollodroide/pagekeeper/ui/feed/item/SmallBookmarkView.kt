@@ -105,6 +105,7 @@ fun SmallBookmarkView(
                     )
                 }
                 BookmarkReadingTime(bookmark)
+                BookmarkAnnotationSummary(bookmark, actions.onOpenAnnotations)
             }
             BookmarkOverflowMenu(
                 getBookmark = getBookmark,

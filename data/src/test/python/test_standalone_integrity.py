@@ -208,6 +208,21 @@ class StandaloneIntegrityTest(unittest.TestCase):
                         [(bookmark,) for bookmark in expected],
                     )
 
+    def test_bookmark_summary_counts_highlights_and_any_nonblank_note(self):
+        columns = re.search(r'private const val PAGE_COLUMNS = """(.*?)"""', BOOKMARKS_DAO, re.S).group(1)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "library.db"
+            create_fixture(path, 16)
+            with closing(sqlite3.connect(path)) as db:
+                db.executemany("""
+                    INSERT INTO bookmark_annotations(bookmarkId, startOffset, note, createdAt, updatedAt)
+                    VALUES (10, ?, ?, '2025', '2025')
+                """, [(None, "Standalone note"), (0, "Attached note"), (4, None), (6, " \t\n\u00a0")])
+                self.assertEqual(
+                    db.execute("SELECT noteCount, highlightCount FROM (" + columns + ")").fetchone(),
+                    (2, 3),
+                )
+
     def test_feed_and_continue_reading_orders_avoid_temporary_sorts(self):
         columns = re.search(r'private const val PAGE_COLUMNS = """(.*?)"""', BOOKMARKS_DAO, re.S).group(1)
         predicate = re.search(r'private const val BOOKMARK_FILTER = """(.*?)"""', BOOKMARKS_DAO, re.S).group(1)
@@ -218,7 +233,7 @@ class StandaloneIntegrityTest(unittest.TestCase):
             path = Path(folder) / "library.db"
             create_fixture(path, 16)
             params = dict(searchText="", tagIds=0, filterByTags=False, onlyHiddenTag=False,
-                          hiddenTagId=None, includeAnnotationCount=False, selectedTagCount=0, quickFilter=0, articleQuery="")
+                          hiddenTagId=None, selectedTagCount=0, quickFilter=0, articleQuery="")
             with closing(sqlite3.connect(path)) as db:
                 def plan(clause):
                     sql = "EXPLAIN QUERY PLAN " + columns + predicate + clause + " LIMIT 30"

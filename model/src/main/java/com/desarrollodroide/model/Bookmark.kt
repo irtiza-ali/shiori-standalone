@@ -14,7 +14,8 @@ data class Bookmark (
     val wordCount: Int = 0,
     val readingProgress: Float = 0f,
     val lastReadAt: Long? = null,
-    val annotationCount: Int = 0,
+    val noteCount: Int = 0,
+    val highlightCount: Int = 0,
 ) {
     companion object {
         fun mock() = Bookmark(

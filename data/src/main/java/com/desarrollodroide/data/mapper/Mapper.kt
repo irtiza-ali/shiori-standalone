@@ -18,9 +18,17 @@ fun Tag.toEntityModel() = TagEntity(
     nBookmarks = nBookmarks
 )
 
-fun BookmarkWithTags.toDomainModel() = bookmark.toDomainModel(tags.map { it.toDomainModel() }, annotationCount)
+fun BookmarkWithTags.toDomainModel() = bookmark.toDomainModel(
+    tags = tags.map { it.toDomainModel() },
+    noteCount = noteCount,
+    highlightCount = highlightCount,
+)
 
-fun BookmarkEntity.toDomainModel(tags: List<Tag> = emptyList(), annotationCount: Int = 0) = Bookmark(
+fun BookmarkEntity.toDomainModel(
+    tags: List<Tag> = emptyList(),
+    noteCount: Int = 0,
+    highlightCount: Int = 0,
+) = Bookmark(
     id = id,
     url = url,
     title = title,
@@ -34,7 +42,8 @@ fun BookmarkEntity.toDomainModel(tags: List<Tag> = emptyList(), annotationCount:
     readingProgress = readingProgress,
     lastReadAt = lastReadAt,
     tags = tags,
-    annotationCount = annotationCount,
+    noteCount = noteCount,
+    highlightCount = highlightCount,
 )
 
 fun Bookmark.toEntityModel(modified: String? = null) = BookmarkEntity(

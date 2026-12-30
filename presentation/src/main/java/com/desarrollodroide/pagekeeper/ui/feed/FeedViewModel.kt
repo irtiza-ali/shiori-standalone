@@ -84,10 +84,8 @@ class FeedViewModel(
     private val debouncedQuery = _searchQuery
         .debounce { query -> if (query.isEmpty()) 0L else SEARCH_DEBOUNCE_MS }
         .distinctUntilChanged()
-    private val compactPreference = settingsPreferenceDataSource.compactViewFlow
-        .distinctUntilChanged().shareIn(viewModelScope, SharingStarted.Eagerly, replay = 1)
-
-    val compactView: StateFlow<Boolean> = compactPreference
+    val compactView: StateFlow<Boolean> = settingsPreferenceDataSource.compactViewFlow
+        .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     private val hiddenTagPreference = combine(
@@ -154,15 +152,14 @@ class FeedViewModel(
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    val bookmarksState: Flow<PagingData<Bookmark>> = combine(feedFilter, compactPreference, librarySort, ::Triple)
-        .flatMapLatest { (filter, compact, sort) ->
+    val bookmarksState: Flow<PagingData<Bookmark>> = combine(feedFilter, librarySort, ::Pair)
+        .flatMapLatest { (filter, sort) ->
             localLibrary.getLocalPagingBookmarks(
                 tagIds = filter.tagIds,
                 searchText = filter.searchText,
                 showOnlyHiddenTag = filter.showOnlyHidden,
                 hiddenTagId = filter.hiddenTagId,
                 continueReading = filter.continueReading,
-                includeAnnotationCount = !compact,
                 quickFilter = filter.quickFilter,
                 sort = sort,
             )

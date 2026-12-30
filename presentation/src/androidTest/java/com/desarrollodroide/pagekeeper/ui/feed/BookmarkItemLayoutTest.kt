@@ -8,6 +8,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.desarrollodroide.data.helpers.BookmarkViewType
@@ -15,6 +16,7 @@ import com.desarrollodroide.model.Bookmark
 import com.desarrollodroide.pagekeeper.ui.feed.item.BookmarkActions
 import com.desarrollodroide.pagekeeper.ui.feed.item.BookmarkItem
 import com.desarrollodroide.pagekeeper.ui.theme.ShioriTheme
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -65,22 +67,31 @@ class BookmarkItemLayoutTest {
     }
 
     @Test
-    fun fullBookmarkCardLaysOutOnANarrowScreen() {
+    fun fullBookmarkCardShowsCountsAndOpensAnnotations() = verifyAnnotationShortcut(BookmarkViewType.FULL)
+
+    @Test
+    fun compactBookmarkCardShowsCountsAndOpensAnnotations() = verifyAnnotationShortcut(BookmarkViewType.SMALL)
+
+    private fun verifyAnnotationShortcut(viewType: BookmarkViewType) {
+        var openedId: Int? = null
         rule.setContent {
             ShioriTheme {
                 LazyColumn(modifier = Modifier.width(280.dp)) {
                     items(1) {
                         BookmarkItem(
-                            getBookmark = { bookmark(id = 1).copy(annotationCount = 2, wordCount = 800) },
-                            actions = noopActions,
-                            viewType = BookmarkViewType.FULL,
+                            getBookmark = { bookmark(id = 1).copy(noteCount = 1, highlightCount = 2, wordCount = 800) },
+                            actions = noopActions.copy(onOpenAnnotations = { openedId = it.id }),
+                            viewType = viewType,
                         )
                     }
                 }
             }
         }
         rule.onNodeWithText("A bookmark title").assertIsDisplayed()
-        rule.onNodeWithText("2 annotations").assertIsDisplayed()
         rule.onNodeWithText("4 min read").assertIsDisplayed()
+        val counts = rule.onNodeWithText("1 note · 2 highlights")
+        counts.assertIsDisplayed()
+        counts.performClick()
+        rule.runOnIdle { assertEquals(1, openedId) }
     }
 }
